@@ -4,6 +4,9 @@ const { Product } = require('../models/Product');
 const User = require('../models/User');
 const ContactMessage = require('../models/ContactMessage');
 const { createUserMessage } = require('../services/messageService');
+const {
+    isActiveFarmerSubscription
+} = require('../services/subscriptionService');
 
 function isValidObjectId(id) {
   return mongoose.Types.ObjectId.isValid(id);
@@ -29,7 +32,7 @@ async function findContactableProduct(productId) {
         removedAt: null,
         quantity: { $gt: 0 }
     })
-        .populate('farmer', 'name email role accountStatus farmerProfile profileImage')
+        .populate('farmer', 'name email role accountStatus farmerProfile profileImage farmerSubscription')
         .lean();
 
     if (!product || !product.farmer) {
@@ -41,6 +44,10 @@ async function findContactableProduct(productId) {
     }
 
     if ((product.farmer.accountStatus || 'active') !== 'active') {
+        return null;
+    }
+
+    if (!isActiveFarmerSubscription(product.farmer)) {
         return null;
     }
 

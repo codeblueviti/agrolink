@@ -1,0 +1,266 @@
+<section class="dashboard-section">
+  <div class="container">
+    <div class="dashboard-hero">
+      <div>
+        <p class="eyebrow">Farmer subscription</p>
+        <h1>Subscription and renewal</h1>
+        <p>
+          Review your plan, submit a payment reference,
+          and track admin decisions.
+        </p>
+      </div>
+
+      <a class="btn btn-secondary" href="/dashboard/farmer">
+        Farmer dashboard
+      </a>
+    </div>
+
+    <div class="metric-grid">
+      <article class="metric-card">
+        <span>Plan</span>
+        <strong><%= subscriptionSummary.planLabel %></strong>
+      </article>
+
+      <article class="metric-card">
+        <span>Status</span>
+        <strong>
+          <%= formatStatus(subscriptionSummary.status) %>
+        </strong>
+      </article>
+
+      <article class="metric-card">
+        <span>Monthly price</span>
+        <strong>
+          <%= formatMoney(plan.priceFjd, 'FJD') %>
+        </strong>
+      </article>
+
+      <article class="metric-card">
+        <span>Current end date</span>
+        <strong>
+          <%= subscriptionSummary.endsAt
+            ? formatDate(subscriptionSummary.endsAt)
+            : 'Not set' %>
+        </strong>
+      </article>
+    </div>
+
+    <% if (pendingRequest) { %>
+      <div class="note-box farmer-response-box">
+        <strong>Renewal request awaiting review</strong>
+
+        <p>
+          Submitted <%= formatDateTime(pendingRequest.createdAt) %>
+          · <%= paymentMethodLabel(pendingRequest.paymentMethod) %>
+          · Reference <%= pendingRequest.paymentReference %>
+        </p>
+
+        <p class="muted-text">
+          An admin will verify the payment before activating
+          the additional <%= plan.renewalDays %> days.
+        </p>
+      </div>
+		<% } else if (subscriptionSummary.canRequestRenewal) { %>
+      <div class="auth-card">
+        <p class="eyebrow">Request renewal</p>
+
+        <h2>
+          Submit your
+          <%= formatMoney(plan.priceFjd, 'FJD') %>
+          monthly renewal
+        </h2>
+
+        <p class="muted-text">
+          AgroLink records this request for admin verification.
+          It does not automatically transfer or charge money.
+          When approved, <%= plan.renewalDays %> days are added
+          after your current end date, or from the approval date
+          if the subscription is already expired.
+        </p>
+
+        <form
+          class="stacked-form"
+          action="/dashboard/farmer/subscription/renew"
+          method="POST"
+          data-confirm="Submit this subscription renewal request for admin review?"
+        >
+          <input
+            type="hidden"
+            name="_csrf"
+            value="<%= csrfToken %>"
+          >
+
+          <label for="paymentMethod">
+            Payment method
+
+            <select
+              id="paymentMethod"
+              name="paymentMethod"
+              required
+            >
+              <option value="">Choose payment method</option>
+
+              <% paymentMethods.forEach((method) => { %>
+                <option value="<%= method %>">
+                  <%= paymentMethodLabel(method) %>
+                </option>
+              <% }) %>
+            </select>
+          </label>
+
+          <label for="paymentReference">
+            Payment or receipt reference
+
+            <input
+              id="paymentReference"
+              name="paymentReference"
+              type="text"
+              minlength="2"
+              maxlength="120"
+              required
+              placeholder="Example: MPAISA-123456 or cash receipt number"
+            >
+
+            <span class="field-hint">
+              Enter the reference the admin can use to verify
+              this payment.
+            </span>
+          </label>
+
+          <label for="note">
+            Note to admin (optional)
+
+            <textarea
+              id="note"
+              name="note"
+              rows="4"
+              maxlength="500"
+              placeholder="Add any helpful payment details."
+            ></textarea>
+          </label>
+
+				<button class="btn btn-primary" type="submit">
+					Submit renewal request
+				</button>
+			</form>
+		</div>
+		<% } else { %>
+		<div class="auth-card">
+			<p class="eyebrow">Renewal not yet available</p>
+
+			<h2>Your current subscription is still active</h2>
+
+			<p class="muted-text">
+				You can submit a renewal request after your
+				subscription expires
+
+				<% if (subscriptionSummary.endsAt) { %>
+        on
+        <strong>
+					<%= formatDate(subscriptionSummary.endsAt) %>
+				</strong>.
+				<% } else { %>
+        and an expiry date has been set.
+      <% } %>
+			</p>
+
+			<button
+			  class="btn btn-disabled"
+			  type="button"
+			  disabled=""
+    >
+				Submit renewal request
+			</button>
+		</div>
+		<% } %>
+
+    <div class="section-heading row-heading">
+      <div>
+        <p class="eyebrow">Renewal history</p>
+        <h2>Previous requests</h2>
+      </div>
+    </div>
+
+    <% if (!requests.length) { %>
+      <div class="empty-state compact-empty">
+        <span class="empty-icon">🧾</span>
+        <h2>No renewal requests yet.</h2>
+
+        <p class="muted-text">
+          Your submitted requests and admin decisions
+          will appear here.
+        </p>
+      </div>
+    <% } else { %>
+      <div class="order-list">
+        <% requests.forEach((request) => { %>
+          <article class="order-card">
+            <div class="product-card-top order-card-topline">
+              <span class="product-category">
+                <%= formatMoney(request.amountFjd, 'FJD') %>
+                renewal
+              </span>
+
+              <span
+                class="status-pill status-<%= request.status %>"
+              >
+                <%= formatStatus(request.status) %>
+              </span>
+            </div>
+
+            <dl class="product-meta order-meta">
+              <div>
+                <dt>Submitted</dt>
+                <dd><%= formatDateTime(request.createdAt) %></dd>
+              </div>
+
+              <div>
+                <dt>Payment method</dt>
+                <dd>
+                  <%= paymentMethodLabel(request.paymentMethod) %>
+                </dd>
+              </div>
+
+              <div>
+                <dt>Reference</dt>
+                <dd><%= request.paymentReference %></dd>
+              </div>
+
+              <div>
+                <dt>Reviewed</dt>
+                <dd>
+                  <%= request.reviewedAt
+                    ? formatDateTime(request.reviewedAt)
+                    : 'Waiting for review' %>
+                </dd>
+              </div>
+
+              <% if (request.subscriptionEndsAt) { %>
+                <div>
+                  <dt>Subscription ends</dt>
+                  <dd>
+                    <%= formatDate(request.subscriptionEndsAt) %>
+                  </dd>
+                </div>
+              <% } %>
+            </dl>
+
+            <% if (request.note) { %>
+              <div class="note-box">
+                <strong>Your note</strong>
+                <p><%= request.note %></p>
+              </div>
+            <% } %>
+
+            <% if (request.adminNote) { %>
+              <div class="note-box farmer-response-box">
+                <strong>Admin note</strong>
+                <p><%= request.adminNote %></p>
+              </div>
+            <% } %>
+          </article>
+        <% }) %>
+      </div>
+    <% } %>
+  </div>
+</section>

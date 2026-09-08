@@ -63,6 +63,7 @@
               <a href="/dashboard/admin/users">Users</a>
               <a href="/dashboard/admin/products">Products</a>
               <a href="/dashboard/admin/orders">Orders</a>
+              <a href="/dashboard/admin/subscriptions?status=pending">Subscriptions</a>
               <a href="/dashboard/admin/messages">Message records</a>
               <a href="/dashboard/admin/reports">Reports</a>
               <a href="/dashboard/admin/security">Security</a>
@@ -73,8 +74,9 @@
               <a href="/dashboard/buyer/orders">My requests</a>
               <a href="/dashboard/buyer/orders/history">Order history</a>
             <% } %>
-            <% if (currentUser.role === 'farmer' && currentUser.accountStatus === 'active') { %>
-              <a href="/dashboard/farmer/products">My produce</a>
+           <% if (currentUser.role === 'farmer' && currentUser.accountStatus === 'active') { %>
+  <a href="/dashboard/farmer/subscription">Subscription </a>
+  <a href="/dashboard/farmer/products">My produce</a>
               <a href="/dashboard/farmer/orders">Buyer requests</a>
               <a href="/dashboard/farmer/orders/history">Order history</a>
             <% } %>
@@ -119,10 +121,12 @@
           <a href="/signup/farmer">For farmers</a>
           <a href="/signup/buyer">For buyers</a>
         </div>
-        <div>
+               <div>
           <p class="footer-heading">Company</p>
           <a href="/#about">About us</a>
           <a href="/contact">Contact us</a>
+          <a href="/terms">Terms and Conditions</a>
+          <a href="/privacy">Privacy Policy</a>
         </div>
       </div>
       <div class="container footer-bottom">

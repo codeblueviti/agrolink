@@ -6,11 +6,18 @@
       <p class="muted-text">Send a clear request to the farmer. The farmer can then accept, reject, or complete the request from their dashboard.</p>
 
       <article class="order-product-summary">
-        <% if (product.image && product.image.path) { %>
-          <img src="<%= product.image.path %>" alt="Photo of <%= product.name %>">
-        <% } else { %>
-          <div class="order-image-placeholder" aria-hidden="true">🌿</div>
-        <% } %>
+		  <% const productImageSrc = product?.image?.key ? storageImagePath(product.image.key) : ''; %>
+
+<% if (productImageSrc) { %>
+  <img
+			src="<%= productImageSrc %>"
+		  alt="Photo of <%= product.name %>"
+		  class="product-detail-image"
+		  loading="lazy"
+		  >
+		  <% } else { %>
+  <div class="order-image-placeholder" aria-hidden="true">🌿</div>
+		  <% } %>
         <div>
           <span class="product-category"><%= product.category %></span>
           <h2><%= product.name %></h2>
@@ -77,7 +84,7 @@
 
         <label for="deliveryNote">
           Pickup or delivery note, optional
-          <textarea id="deliveryNote" name="deliveryNote" rows="3" maxlength="300" placeholder="Example: I can collect from Suva market on Friday morning."><%= formData.deliveryNote %></textarea>
+          <textarea id="deliveryNote" name="deliveryNote" rows="3" maxlength="300" placeholder="Example: I can collect from Suva market on Friday morning."></textarea>
         </label>
 
         <label for="message">

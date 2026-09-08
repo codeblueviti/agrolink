@@ -8,6 +8,11 @@ const { recordAuditLog } = require('../services/auditService');
 const { sendPasswordResetEmail } = require('../services/emailService');
 const config = require('../config/env');
 const {
+    TERMS_VERSION,
+    PRIVACY_VERSION,
+    SIGNUP_ACCEPTANCE_TEXT
+} = require('../config/legal');
+const {
     getClientIp
 } = require('../utils/requestIp');
 const {
@@ -444,11 +449,7 @@ async function findSignupConflict(body) {
         return null;
     }
 
-    if (conflict.email === email) {
-        return 'An account already exists with this email address.';
-    }
-
-    return 'An account already exists with this phone number.';
+    return genericSignupConflictMessage();
 }
 
 
@@ -487,18 +488,21 @@ function showSignupOptions(req, res) {
 }
 
 function showSignupForm(req, res) {
-  const { role } = req.params;
+    const { role } = req.params;
 
-  if (!allowedRole(role)) {
-    return res.status(404).render('errors/404', { title: 'Page not found' });
-  }
+    if (!allowedRole(role)) {
+        return res.status(404).render('errors/404', { title: 'Page not found' });
+    }
 
-  return res.render('auth/signup-form', {
-    title: role === 'farmer' ? 'Farmer sign up' : 'Buyer sign up',
-    role,
-    formData: {},
-    errors: []
-  });
+    return res.render('auth/signup-form', {
+        title: role === 'farmer' ? 'Farmer sign up' : 'Buyer sign up',
+        role,
+        formData: {},
+        errors: [],
+        termsVersion: TERMS_VERSION,
+        privacyVersion: PRIVACY_VERSION,
+        signupAcceptanceText: SIGNUP_ACCEPTANCE_TEXT
+    });
 }
 
 
@@ -561,9 +565,32 @@ function renderSignupForm(
                     : 'Buyer sign up',
             role,
             formData,
-            errors
+            errors,
+            termsVersion: TERMS_VERSION,
+            privacyVersion: PRIVACY_VERSION,
+            signupAcceptanceText: SIGNUP_ACCEPTANCE_TEXT
         }
     );
+}
+
+function genericSignupConflictMessage() {
+    return 'We could not create this account with the supplied details. Please check your information or contact support.';
+}
+
+function renderLoginForm(res, { status = 401, formData, errors }) {
+    return res.status(status).render('auth/login', {
+        title: 'Log in',
+        formData,
+        errors
+    });
+}
+
+function genericLoginError(res, formData, status = 401) {
+    return renderLoginForm(res, {
+        status,
+        formData,
+        errors: [{ msg: 'Invalid email or password.' }]
+    });
 }
 
 async function notifyAdminsOfNewSignup(user) {
@@ -579,16 +606,8 @@ async function notifyAdminsOfNewSignup(user) {
     link: `/dashboard/admin/users?q=${encodeURIComponent(user.email)}&status=pending_approval`
   });
 }
-function duplicateUserIdentityMessage(error) {
-    if (error?.keyPattern?.email || error?.keyValue?.email) {
-        return 'An account already exists with this email address.';
-    }
-
-    if (error?.keyPattern?.phone || error?.keyValue?.phone) {
-        return 'An account already exists with this phone number.';
-    }
-
-    return 'An account already exists with this email address or phone number.';
+function duplicateUserIdentityMessage() {
+    return genericSignupConflictMessage();
 }
 
 async function signup(req, res, next) {
@@ -690,7 +709,17 @@ async function signup(req, res, next) {
                 businessRegistrationCertificate
             },
             documentReviewStatus: 'pending',
-            documentReviewNote: ''
+            documentReviewNote: '',
+            termsAcceptance: {
+                accepted: true,
+                acceptedAt: new Date(),
+                termsVersion: TERMS_VERSION,
+                privacyVersion: PRIVACY_VERSION,
+                acceptanceText: SIGNUP_ACCEPTANCE_TEXT,
+                ipAddress: getClientIp(req),
+                userAgent: String(req.get('user-agent') || 'Not provided').slice(0, 500),
+                method: 'signup-checkbox'
+            }
         };
 
         if (role === 'farmer') {
@@ -771,7 +800,13 @@ async function signup(req, res, next) {
                     metadata: {
                         role: user.role,
                         documentReviewStatus:
-                            user.documentReviewStatus
+                            user.documentReviewStatus,
+                        termsAccepted:
+                            user.termsAcceptance?.accepted === true,
+                        termsVersion:
+                            user.termsAcceptance?.termsVersion || '',
+                        privacyVersion:
+                            user.termsAcceptance?.privacyVersion || ''
                     }
                 })
         );
@@ -1080,25 +1115,20 @@ async function login(req, res, next) {
     }
 
     const user = await User.findOne({ email }).select('+passwordHash');
+     
 
-    if (isAccountLocked(user)) {
-      await recordLoginFailure(req, user, email, 'account_locked');
-      return res.status(423).render('auth/login', {
-        title: 'Log in',
-        formData,
-        errors: [{ msg: `This account is temporarily locked. Try again in about ${minutesUntilUnlock(user)} minute(s).` }]
-      });
-    }
+      if (isAccountLocked(user)) {
+          await recordLoginFailure(req, user, email, 'account_locked');
+          return genericLoginError(res, formData, 401);
+      }
 
-    const passwordMatches = user ? await bcrypt.compare(req.body.password, user.passwordHash) : false;
+      const passwordMatches = user ? await bcrypt.compare(req.body.password, user.passwordHash) : false;
+
+    
 
     if (!user || !passwordMatches) {
       await handleFailedLogin(req, user, email);
-      return res.status(401).render('auth/login', {
-        title: 'Log in',
-        formData,
-        errors: [{ msg: 'Invalid email or password.' }]
-      });
+        return genericLoginError(res, formData, 401);
     }
 
     if (user.accountStatus === 'suspended') {
@@ -1116,11 +1146,7 @@ async function login(req, res, next) {
         message: 'Suspended user attempted to log in.'
       });
 
-      return res.status(403).render('auth/login', {
-        title: 'Log in',
-        formData,
-        errors: [{ msg: 'This account has been suspended. Please contact support.' }]
-      });
+        return genericLoginError(res, formData, 401);
     }
 
     await markSuccessfulLogin(req, user);

@@ -65,8 +65,8 @@
             <p class="eyebrow">Produce details</p>
             <h2 id="receipt-items-heading"><%= order.paymentStatus === 'paid' ? 'Items paid for' : 'Items requested' %></h2>
           </div>
-          <% if (order.productSnapshot?.imagePath) { %>
-            <img class="receipt-product-thumb" src="<%= order.productSnapshot.imagePath %>" alt="Photo of <%= orderProductName(order) %>">
+          <% if (order.productSnapshot?.imageKey) { %>
+            <img class="receipt-product-thumb" src="<%= storageImagePath(order.productSnapshot.imageKey) %>" alt="Photo of <%= orderProductName(order) %>">
           <% } %>
         </div>
 
@@ -88,8 +88,19 @@
                 <td><%= orderProductName(order) %></td>
                 <td><%= order.productSnapshot?.category || 'Produce' %></td>
                 <td><%= order.requestedQuantity %> <%= order.unit %></td>
-                <td><%= formatMoney(orderUnitPrice(order), orderCurrency(order)) %> / <%= order.unit %><br><small><%= orderVatSummary(order) %></small></td>
-                <td><%= formatMoney(orderSubtotal(order), orderCurrency(order)) %></td>
+				  <td>
+					  <%= formatMoney(orderUnitPrice(order), orderCurrency(order)) %> / <%= order.unit %><br>
+						  <% if (isOrderDiscounted(order)) { %>
+						  <small>
+							  Original: <%= formatMoney(orderOriginalUnitPrice(order), orderCurrency(order)) %> / <%= order.unit %>
+						  </small>
+						  <br>
+							  <% } %>
+							  <small>
+								  <%= orderVatSummary(order) %>
+							  </small>
+						  </td>
+				  <td><%= formatMoney(orderSubtotal(order), orderCurrency(order)) %></td>
                 <td><%= formatMoney(orderVatAmount(order), orderCurrency(order)) %></td>
                 <td><%= formatMoney(orderTotalPrice(order), orderCurrency(order)) %></td>
               </tr>

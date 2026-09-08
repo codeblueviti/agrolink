@@ -21,7 +21,7 @@
             <input id="profileImage" name="profileImage" type="file" accept="image/jpeg,image/png,image/webp">
           </label>
           <span class="field-hint">JPG, PNG, or WebP. Maximum 5MB.</span>
-          <% if (farmer?.profileImage?.path) { %>
+          <% if (farmer?.profileImage?.key) { %>
             <label class="checkbox-label"><input type="checkbox" name="removeProfileImage" value="1"> Remove current image</label>
           <% } %>
         </div>

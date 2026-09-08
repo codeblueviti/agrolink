@@ -38,13 +38,38 @@
       <dl class="product-meta order-meta">
         <div><dt>Email</dt><dd><%= user.email %></dd></div>
         <div><dt>Phone</dt><dd><%= user.phone || user.farmerProfile?.phone || user.buyerProfile?.phone || 'Not provided' %></dd></div>
-        <div><dt>Joined</dt><dd><%= formatDateTime(user.createdAt) %></dd></div>
+              <div><dt>Joined</dt><dd><%= formatDateTime(user.createdAt) %></dd></div>
         <div><dt>Approved</dt><dd><%= user.approvedAt ? formatDateTime(user.approvedAt) : 'Not approved yet' %></dd></div>
+        <div>
+          <dt>Terms accepted</dt>
+          <dd>
+            <% if (user.termsAcceptance?.accepted) { %>
+              Yes · <%= formatDateTime(user.termsAcceptance.acceptedAt) %>
+              <br>
+              Terms: <%= user.termsAcceptance.termsVersion || 'Not recorded' %>
+              · Privacy: <%= user.termsAcceptance.privacyVersion || 'Not recorded' %>
+            <% } else { %>
+              Not recorded
+            <% } %>
+          </dd>
+        </div>
         <div><dt>Products</dt><dd><%= stats.productCount %></dd></div>
         <div><dt>Orders</dt><dd><%= stats.orderCount %></dd></div>
         <div><dt>Messages</dt><dd><%= stats.messageCount %></dd></div>
       </dl>
-
+            <% if (user.termsAcceptance?.accepted) { %>
+        <h3>Terms acceptance record</h3>
+        <dl class="product-meta order-meta">
+          <div><dt>Accepted at</dt><dd><%= formatDateTime(user.termsAcceptance.acceptedAt) %></dd></div>
+          <div><dt>Method</dt><dd><%= formatStatus(user.termsAcceptance.method || 'signup-checkbox') %></dd></div>
+          <div><dt>IP address</dt><dd><%= user.termsAcceptance.ipAddress || 'Not recorded' %></dd></div>
+          <div><dt>User agent</dt><dd><%= user.termsAcceptance.userAgent || 'Not recorded' %></dd></div>
+        </dl>
+        <p class="muted-text">
+          <strong>Acceptance text:</strong>
+          <%= user.termsAcceptance.acceptanceText || 'Not recorded' %>
+        </p>
+      <% } %>
       <% if (user.role === 'farmer') { %>
         <h3>Farmer profile</h3>
         <dl class="product-meta order-meta">
@@ -58,8 +83,113 @@
           <div><dt>Bank</dt><dd><%= user.farmerProfile?.bankName || 'Not provided' %></dd></div>
           <div><dt>Bank account</dt><dd><%= user.farmerProfile?.bankAccountNumber || 'Not provided' %></dd></div>
         </dl>
-      <% } %>
+        <h3>Farmer subscription</h3>
 
+<dl class="product-meta order-meta">
+  <div>
+    <dt>Plan</dt>
+    <dd>Farmer Monthly - FJD <%= subscriptionMonthlyPlan.priceFjd %>/month</dd>
+  </div>
+
+  <div>
+    <dt>Status</dt>
+    <dd><%= formatStatus(subscriptionSummary.status) %></dd>
+  </div>
+
+  <div>
+    <dt>Trial</dt>
+    <dd><%= subscriptionMonthlyPlan.trialDays %> days free after approval</dd>
+  </div>
+
+  <div>
+    <dt>Product limit</dt>
+    <dd><%= subscriptionSummary.productLimit >= 1000000 ? 'Unlimited' : subscriptionSummary.productLimit %></dd>
+  </div>
+
+  <div>
+    <dt>Started</dt>
+    <dd><%= subscriptionSummary.startedAt ? formatDateTime(subscriptionSummary.startedAt) : 'Not set' %></dd>
+  </div>
+
+  <div>
+    <dt>Ends</dt>
+    <dd><%= subscriptionSummary.endsAt ? formatDateTime(subscriptionSummary.endsAt) : 'Not set' %></dd>
+  </div>
+
+  <div>
+    <dt>Last payment method</dt>
+    <dd><%= paymentMethodLabel(subscriptionSummary.lastPaymentMethod) || formatStatus(subscriptionSummary.lastPaymentMethod) || 'Not recorded' %></dd>
+  </div>
+
+  <div>
+    <dt>Last payment reference</dt>
+    <dd><%= subscriptionSummary.lastPaymentReference || 'Not recorded' %></dd>
+  </div>
+
+  <div>
+    <dt>Note</dt>
+    <dd><%= subscriptionSummary.note || 'Not recorded' %></dd>
+  </div>
+</dl> 
+
+<% if (!printMode) { %>
+  <form class="admin-inline-form" action="/dashboard/admin/users/<%= user._id %>/subscription" method="POST" data-confirm="Update this farmer subscription?">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+
+    <div class="note-box farmer-response-box">
+      <strong>Subscription plan</strong>
+      <p>
+        Farmer Monthly · FJD <%= subscriptionMonthlyPlan.priceFjd %>/month
+      </p>
+      <p class="muted-text">
+        New farmers receive a <%= subscriptionMonthlyPlan.trialDays %>-day free trial after approval.
+      </p>
+    </div>
+
+    <select name="subscriptionStatus" aria-label="Subscription status">
+      <% subscriptionStatuses.forEach((status) => { %>
+        <option value="<%= status %>" <%= subscriptionSummary.status === status ? 'selected' : '' %>>
+          <%= formatStatus(status) %>
+        </option>
+      <% }) %>
+    </select>
+
+    <input
+      name="subscriptionEndsAt"
+      type="date"
+      value="<%= formatDateInput(subscriptionSummary.endsAt) %>"
+      aria-label="Subscription end date"
+    >
+
+    <select name="subscriptionPaymentMethod" aria-label="Subscription payment method">
+      <option value="">Payment method</option>
+      <% subscriptionPaymentMethods.filter((method) => method).forEach((method) => { %>
+        <option value="<%= method %>" <%= subscriptionSummary.lastPaymentMethod === method ? 'selected' : '' %>>
+          <%= paymentMethodLabel(method) || formatStatus(method) %>
+        </option>
+      <% }) %>
+    </select>
+
+    <input
+      name="subscriptionPaymentReference"
+      type="text"
+      maxlength="120"
+      placeholder="Payment reference"
+      value="<%= subscriptionSummary.lastPaymentReference || '' %>"
+    >
+
+    <input
+      name="subscriptionNote"
+      type="text"
+      maxlength="300"
+      placeholder="Optional subscription note"
+      value="<%= subscriptionSummary.note || '' %>"
+    >
+
+    <button class="btn btn-primary" type="submit">Update subscription</button>
+  </form>
+<% } %>
+<% } %>
       <% if (user.role === 'buyer') { %>
         <h3>Buyer profile</h3>
         <dl class="product-meta order-meta">
@@ -84,8 +214,8 @@
             <div>
               <span class="status-pill status-<%= item.doc?.status || 'pending' %>"><%= formatStatus(item.doc?.status || 'pending') %></span>
               <h4><%= item.label %></h4>
-              <% if (item.doc?.filename) { %>
-                <p class="muted-text"><%= item.doc.originalName || item.doc.filename %></p>
+            <% if (item.doc?.key) { %>
+  <p class="muted-text"><%= item.doc.originalName || 'Uploaded document' %></p>
                 <p class="muted-text">Uploaded: <%= formatDateTime(item.doc.uploadedAt) %><% if (item.doc.reviewedAt) { %> · Reviewed: <%= formatDateTime(item.doc.reviewedAt) %><% } %></p>
                 <% if (item.doc.rejectionReason) { %><p><strong>Rejection reason:</strong> <%= item.doc.rejectionReason %></p><% } %>
                 <% if (!printMode) { %>

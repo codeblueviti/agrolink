@@ -1,3 +1,4 @@
+<link rel="stylesheet" href="/css/styles.css">
 <section class="auth-section">
   <div class="container narrow-container">
     <div class="auth-card">
@@ -76,19 +77,92 @@
         <div class="form-field">
           <label for="password">Password</label>
           <div class="password-wrap">
-            <input id="password" name="password" type="password" autocomplete="new-password" minlength="8" required>
+            <input id="password" name="password" type="password" autocomplete="new-password" minlength="12" required>
             <button class="password-toggle" type="button" data-password-toggle aria-label="Show password">Show</button>
           </div>
-          <small>Minimum 8 characters, with at least one letter and one number.</small>
+          <small>Use at least 12 characters. Longer passphrases are recommended</small>
         </div>
 
-        <div class="form-field">
-          <label for="confirmPassword">Confirm password</label>
-          <input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required>
+			<div class="form-field">
+				<label for="confirmPassword">Confirm password</label>
+				<input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" minlength="12" required="">
         </div>
+
+			<div class="form-field terms-field">
+				<p class="terms-intro">
+					Please read these documents before creating your account:
+				</p>
+
+				<div class="legal-link-group">
+					<a
+					  class="legal-link legal-link-button"
+					  href="/terms"
+					  target="_blank"
+					  rel="noopener noreferrer"
+    >
+						Read Terms and Conditions
+					</a>
+
+					<a
+					  class="legal-link legal-link-button"
+					  href="/privacy"
+					  target="_blank"
+					  rel="noopener noreferrer"
+    >
+						Read Privacy Policy
+					</a>
+				</div>
+
+				<label class="terms-accept-box" for="termsAccepted">
+					<span class="terms-accept-heading">
+						<input
+						  id="termsAccepted"
+						  name="termsAccepted"
+						  class="terms-checkbox"
+						  type="checkbox"
+						  value="yes"
+      <%= formData.termsAccepted === 'yes' ? 'checked' : '' %>
+						required
+						aria-required="true"
+						>
+
+						<span class="terms-accept-title">
+							I accept the AgroLink Terms and Conditions
+						</span>
+					</span>
+
+					<span class="terms-accept-text">
+						I confirm that I have opened, read, understood, and agree to the full
+						<a
+						  class="legal-link legal-link-inline"
+						  href="/terms"
+						  target="_blank"
+						  rel="noopener noreferrer"
+    >
+							AgroLink Terms and Conditions
+						</a>
+						and
+						<a
+						  class="legal-link legal-link-inline"
+						  href="/privacy"
+						  target="_blank"
+						  rel="noopener noreferrer"
+    >
+							Privacy Policy
+						</a>.
+						I understand that AgroLink is only a facilitator and is not responsible for my dealings,
+						transactions, payments, delivery arrangements, losses, claims, or disputes with other users.
+					</span>
+				</label>
+
+				<small class="terms-note">
+					You must tick the checkbox before creating your account.
+					Your acceptance will be recorded for later reference.
+					Terms version: <%= termsVersion %> · Privacy version: <%= privacyVersion %>.
+				</small>
+			</div>
 
 			<button class="btn btn-primary btn-full" type="submit" data-processing-text="Creating account... Please wait">Create account</button>
-
 			<small class="muted-text">
 				Account creation may take a few seconds while your documents are checked.
 				Please press Create account only once.

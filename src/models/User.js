@@ -9,6 +9,12 @@ const {
 const ACCOUNT_STATUSES = ['active', 'pending_approval', 'suspended'];
 const DOCUMENT_STATUSES = ['pending', 'approved', 'rejected'];
 
+const {
+    FARMER_SUBSCRIPTION_PLAN_KEYS,
+    FARMER_SUBSCRIPTION_STATUSES,
+    SUBSCRIPTION_PAYMENT_METHODS
+} = require('../config/subscriptionPlans');
+
 const profileField = {
   type: String,
   trim: true,
@@ -25,98 +31,96 @@ const longerProfileField = {
 
 
 const documentSchema = {
-  filename: {
-    type: String,
-    trim: true,
-    maxlength: 180,
-    default: ''
-    },
-    storageKey: {
+    key: {
         type: String,
         trim: true,
-        maxlength: 700,
+        maxlength: 1024,
         default: ''
     },
-  storagePath: {
-    type: String,
-    trim: true,
-    maxlength: 700,
-    default: ''
-  },
-  mimetype: {
-    type: String,
-    enum: [...ALLOWED_USER_DOCUMENT_MIME_TYPES, ''],
-    default: ''
-  },
-  size: {
-    type: Number,
-    min: 0,
-    max: MAX_USER_DOCUMENT_SIZE_BYTES,
-    default: 0
-  },
-  originalName: {
-    type: String,
-    trim: true,
-    maxlength: 180,
-    default: ''
-  },
-  uploadedAt: {
-    type: Date,
-    default: null
-  },
-  status: {
-    type: String,
-    enum: DOCUMENT_STATUSES,
-    default: 'pending',
-    index: true
-  },
-  reviewedAt: {
-    type: Date,
-    default: null
-  },
-  reviewedBy: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'User',
-    default: null
-  },
-  rejectionReason: {
-    type: String,
-    trim: true,
-    maxlength: 400,
-    default: ''
-  }
+    bucket: {
+        type: String,
+        trim: true,
+        maxlength: 180,
+        default: ''
+    },
+    mimetype: {
+        type: String,
+        enum: [...ALLOWED_USER_DOCUMENT_MIME_TYPES, ''],
+        default: ''
+    },
+    size: {
+        type: Number,
+        min: 0,
+        max: MAX_USER_DOCUMENT_SIZE_BYTES,
+        default: 0
+    },
+    originalName: {
+        type: String,
+        trim: true,
+        maxlength: 180,
+        default: ''
+    },
+    uploadedAt: {
+        type: Date,
+        default: null
+    },
+    status: {
+        type: String,
+        enum: DOCUMENT_STATUSES,
+        default: 'pending',
+        index: true
+    },
+    reviewedAt: {
+        type: Date,
+        default: null
+    },
+    reviewedBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+        default: null
+    },
+    rejectionReason: {
+        type: String,
+        trim: true,
+        maxlength: 400,
+        default: ''
+    }
 };
 
 const imageSchema = {
-  filename: {
-    type: String,
-    trim: true,
-    maxlength: 180,
-    default: ''
-  },
-  path: {
-    type: String,
-    trim: true,
-    maxlength: 500,
-    default: ''
-  },
-  mimetype: {
-    type: String,
-    enum: [...ALLOWED_PRODUCT_IMAGE_MIME_TYPES, ''],
-    default: ''
-  },
-  size: {
-    type: Number,
-    min: 0,
-    max: MAX_PROFILE_IMAGE_SIZE_BYTES,
-    default: 0
-  },
-  originalName: {
-    type: String,
-    trim: true,
-    maxlength: 180,
-    default: ''
-  }
+    key: {
+        type: String,
+        trim: true,
+        maxlength: 1024,
+        default: ''
+    },
+    bucket: {
+        type: String,
+        trim: true,
+        maxlength: 180,
+        default: ''
+    },
+    mimetype: {
+        type: String,
+        enum: [...ALLOWED_PRODUCT_IMAGE_MIME_TYPES, ''],
+        default: ''
+    },
+    size: {
+        type: Number,
+        min: 0,
+        max: MAX_PROFILE_IMAGE_SIZE_BYTES,
+        default: 0
+    },
+    originalName: {
+        type: String,
+        trim: true,
+        maxlength: 180,
+        default: ''
+    },
+    uploadedAt: {
+        type: Date,
+        default: null
+    }
 };
 
 const userSchema = new mongoose.Schema(
@@ -192,7 +196,53 @@ const userSchema = new mongoose.Schema(
       trim: true,
       maxlength: 400,
       default: ''
-    },
+        },
+    termsAcceptance: {
+            accepted: {
+                type: Boolean,
+                default: false,
+                index: true
+            },
+            acceptedAt: {
+                type: Date,
+                default: null
+            },
+            termsVersion: {
+                type: String,
+                trim: true,
+                maxlength: 40,
+                default: ''
+            },
+            privacyVersion: {
+                type: String,
+                trim: true,
+                maxlength: 40,
+                default: ''
+            },
+            acceptanceText: {
+                type: String,
+                trim: true,
+                maxlength: 1200,
+                default: ''
+            },
+            ipAddress: {
+                type: String,
+                trim: true,
+                maxlength: 80,
+                default: ''
+            },
+            userAgent: {
+                type: String,
+                trim: true,
+                maxlength: 500,
+                default: ''
+            },
+            method: {
+                type: String,
+                enum: ['signup-checkbox', 'admin-created', 'migration', ''],
+                default: ''
+            }
+        },
     loginSecurity: {
       failedLoginAttempts: {
         type: Number,
@@ -253,6 +303,62 @@ const userSchema = new mongoose.Schema(
             type: Number,
             min: 0,
             default: 0
+        },
+        marketplaceStats: {
+            activeProductCount: {
+                type: Number,
+                min: 0,
+                default: 0
+            }
+        },
+        farmerSubscription: {
+            plan: {
+                type: String,
+                enum: FARMER_SUBSCRIPTION_PLAN_KEYS,
+                default: 'farmer_monthly',
+                index: true
+            },
+            status: {
+                type: String,
+                enum: FARMER_SUBSCRIPTION_STATUSES,
+                default: 'none',
+                index: true
+            },
+            startedAt: {
+                type: Date,
+                default: null
+            },
+            endsAt: {
+                type: Date,
+                default: null,
+                index: true
+            },
+            lastPaymentMethod: {
+                type: String,
+                enum: SUBSCRIPTION_PAYMENT_METHODS,
+                default: ''
+            },
+            lastPaymentReference: {
+                type: String,
+                trim: true,
+                maxlength: 120,
+                default: ''
+            },
+            note: {
+                type: String,
+                trim: true,
+                maxlength: 300,
+                default: ''
+            },
+            updatedAt: {
+                type: Date,
+                default: null
+            },
+            updatedBy: {
+                type: mongoose.Schema.Types.ObjectId,
+                ref: 'User',
+                default: null
+            }
         },
     farmerProfile: {
       farmName: profileField,
@@ -357,6 +463,14 @@ userSchema.index({ 'farmerProfile.farmAddress': 1 });
 userSchema.index({ 'buyerProfile.deliveryAddress': 1 });
 userSchema.index({ role: 1, accountStatus: 1, createdAt: -1 });
 userSchema.index({ documentReviewStatus: 1, createdAt: -1 });
+userSchema.index({ 'termsAcceptance.accepted': 1, createdAt: -1 });
+userSchema.index({ 'termsAcceptance.termsVersion': 1, createdAt: -1 });
+userSchema.index({
+    role: 1,
+    accountStatus: 1,
+    'farmerSubscription.status': 1,
+    'farmerSubscription.endsAt': 1
+});
 
 
 const User = mongoose.model('User', userSchema);

@@ -5,9 +5,10 @@ const Notification = require('../models/Notification');
 const NotificationOutbox = require('../models/NotificationOutbox');
 
 async function main() {
-  await mongoose.connect(config.mongoUri, {
-    autoIndex: false
-  });
+    await mongoose.connect(config.mongoUri, {
+        dbName: config.mongoDatabaseName,
+        autoIndex: false
+    });
 
   await Notification.syncIndexes();
   await NotificationOutbox.syncIndexes();

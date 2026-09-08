@@ -1,5 +1,6 @@
 const { body } = require('express-validator');
 
+
 function requiredRoleField(fieldName, role, label, maxLength) {
   return body(fieldName)
     .if((value, { req }) => req.params.role === role)
@@ -27,7 +28,7 @@ const signupRules = [
     .isEmail()
     .withMessage('Enter a valid email address.')
     .bail()
-    .normalizeEmail(),
+      .customSanitizer((value) => String(value || '').trim().toLowerCase()),
   body('phone')
     .trim()
     .notEmpty()
@@ -35,29 +36,31 @@ const signupRules = [
     .bail()
     .matches(/^\d{7}$/)
     .withMessage('Phone number must be exactly 7 digits. Do not include country code or spaces.'),
-  body('password')
-    .notEmpty()
-    .withMessage('Password is required.')
-    .bail()
-    .isLength({ min: 8 })
-    .withMessage('Password must be at least 8 characters.')
-    .bail()
-    .matches(/[A-Za-z]/)
-    .withMessage('Password must include at least one letter.')
-    .bail()
-    .matches(/\d/)
-    .withMessage('Password must include at least one number.'),
-  body('confirmPassword')
-    .notEmpty()
-    .withMessage('Please confirm your password.')
-    .bail()
-    .custom((value, { req }) => {
-      if (value !== req.body.password) {
-        throw new Error('Passwords do not match.');
-      }
-      return true;
-    }),
-  requiredRoleField('farmName', 'farmer', 'Farm name', 120),
+    body('password')
+        .notEmpty()
+        .withMessage('Password is required.')
+        .bail()
+        .isLength({ min: 12, max: 128 })
+        .withMessage('Password must be between 12 and 128 characters.'),
+    body('confirmPassword')
+        .notEmpty()
+        .withMessage('Please confirm your password.')
+        .bail()
+        .custom((value, { req }) => {
+            if (value !== req.body.password) {
+                throw new Error('Passwords do not match.');
+            }
+            return true;
+        }),
+    body('termsAccepted')
+        .custom((value) => {
+            if (value !== 'yes') {
+                throw new Error('You must accept the AgroLink Terms and Conditions and Privacy Policy to create an account.');
+            }
+
+            return true;
+        }),
+    requiredRoleField('farmName', 'farmer', 'Farm name', 120),
   requiredRoleField('farmLocation', 'farmer', 'Farm location', 120),
   requiredRoleField('farmAddress', 'farmer', 'Farm address', 250),
   requiredRoleField('mainProducts', 'farmer', 'Main products', 200),
@@ -73,7 +76,7 @@ const loginRules = [
     .isEmail()
     .withMessage('Enter a valid email address.')
     .bail()
-    .normalizeEmail(),
+    .customSanitizer((value) => String(value || '').trim().toLowerCase()),
   body('password')
     .notEmpty()
     .withMessage('Password is required.')
@@ -88,22 +91,16 @@ const forgotPasswordRules = [
     .isEmail()
     .withMessage('Enter a valid email address.')
     .bail()
-    .normalizeEmail()
+    .customSanitizer((value) => String(value || '').trim().toLowerCase())
 ];
 
 const resetPasswordRules = [
-  body('password')
-    .notEmpty()
-    .withMessage('Password is required.')
-    .bail()
-    .isLength({ min: 8 })
-    .withMessage('Password must be at least 8 characters.')
-    .bail()
-    .matches(/[A-Za-z]/)
-    .withMessage('Password must include at least one letter.')
-    .bail()
-    .matches(/\d/)
-    .withMessage('Password must include at least one number.'),
+    body('password')
+        .notEmpty()
+        .withMessage('Password is required.')
+        .bail()
+        .isLength({ min: 12, max: 128 })
+        .withMessage('Password must be between 12 and 128 characters.'),
   body('confirmPassword')
     .notEmpty()
     .withMessage('Please confirm your password.')

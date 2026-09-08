@@ -1,6 +1,6 @@
 const express = require('express');
 const profileController = require('../controllers/profileController');
-const { requireAuth, requireRole, requireApprovedFarmer } = require('../middleware/auth');
+const { requireAuth, requireRole, requireApprovedFarmer, requireApprovedBuyer } = require('../middleware/auth');
 const { verifyCsrfToken } = require('../middleware/csrf');
 const { profileImageUpload } = require('../middleware/profileImageUpload');
 const { farmerProfileRules, buyerProfileRules } = require('../validators/profileValidators');
@@ -37,7 +37,12 @@ router.post(
     buyerProfileRules,
     profileController.updateBuyerProfile
 );
-router.get('/buyer/farmers/:farmerId/profile', requireRole('buyer'), profileController.viewFarmerProfile);
+router.get(
+    '/buyer/farmers/:farmerId/profile',
+    requireRole('buyer'),
+    requireApprovedBuyer,
+    profileController.viewFarmerProfile
+);
 router.get('/farmer/buyers/:buyerId/profile', requireRole('farmer'), requireApprovedFarmer, profileController.viewBuyerProfile);
 
 module.exports = router;

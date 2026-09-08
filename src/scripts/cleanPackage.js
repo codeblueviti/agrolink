@@ -10,7 +10,12 @@ const filesToRemove = [
 const directoriesToRemove = [
     '.vs',
     '.vscode',
-    'certs'
+    'certs',
+    'logs',
+    'test-debug',
+    'backup',
+    'backups',
+    'restore-test-output'
 ];
 
 const uploadGlobs = [

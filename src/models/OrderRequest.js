@@ -102,6 +102,31 @@ const orderRequestSchema = new mongoose.Schema(
       maxlength: 120,
       default: ''
     },
+        buyerPaymentMethod: {
+            type: String,
+            enum: [...PAYMENT_METHODS, ''],
+            default: ''
+        },
+        buyerPaymentReference: {
+            type: String,
+            trim: true,
+            maxlength: 120,
+            default: ''
+        },
+        buyerPaymentNote: {
+            type: String,
+            trim: true,
+            maxlength:500,
+            default: ''
+        },
+        buyerPaymentSubmittedAt: {
+            type: Date,
+            default: null
+        },
+        buyerPaymentMessageSentAt: {
+            type: Date,
+            default: null
+        },
     paymentConfirmedAt: {
       type: Date,
       default: null
@@ -204,15 +229,39 @@ const orderRequestSchema = new mongoose.Schema(
     productSnapshot: {
       name: { type: String, trim: true, maxlength: 90, default: '' },
       category: { type: String, trim: true, maxlength: 60, default: '' },
-      price: { type: Number, min: 0, default: 0 },
-      currency: { type: String, trim: true, maxlength: 10, default: 'FJD' },
+        originalPrice: { type: Number, min: 0, default: 0 },
+        price: { type: Number, min: 0, default: 0 },
+        priceAdjustedAt: { type: Date, default: null },
+        priceAdjustedBy: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'User',
+            default: null
+        },
+        priceAdjustmentReason: {
+            type: String,
+            trim: true,
+            maxlength: 300,
+            default: ''
+        },
+        currency: { type: String, trim: true, maxlength: 10, default: 'FJD' },
       vatMode: { type: String, enum: ['none', 'inclusive', 'exclusive', ''], default: 'none' },
       vatRate: { type: Number, min: 0, max: 100, default: 0 },
       subtotalExVat: { type: Number, min: 0, default: 0 },
       vatAmount: { type: Number, min: 0, default: 0 },
       totalPrice: { type: Number, min: 0, default: 0 },
       location: { type: String, trim: true, maxlength: 120, default: '' },
-      imagePath: { type: String, trim: true, maxlength: 500, default: '' },
+        imageKey: {
+            type: String,
+            trim: true,
+            maxlength: 1024,
+            default: ''
+        },
+        imageBucket: {
+            type: String,
+            trim: true,
+            maxlength: 180,
+            default: ''
+        },
       quantityAvailableAtRequest: { type: Number, min: 0, default: 0 }
     },
     buyerSnapshot: {

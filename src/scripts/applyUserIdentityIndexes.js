@@ -36,6 +36,7 @@ async function findDuplicates(users, field) {
 
 async function main() {
     await mongoose.connect(config.mongoUri, {
+        dbName: config.mongoDatabaseName,
         autoIndex: false
     });
 

@@ -63,8 +63,8 @@
         <% orders.forEach((order) => { %>
           <article class="order-card">
             <div class="order-card-main">
-              <% if (order.productSnapshot?.imagePath) { %>
-                <img class="order-thumb" src="<%= order.productSnapshot.imagePath %>" alt="Photo of <%= order.productSnapshot.name || 'product' %>">
+              <% if (order.productSnapshot?.imageKey) { %>
+                <img class="order-thumb" src="<%= storageImagePath(order.productSnapshot.imageKey) %>" alt="Photo of <%= order.productSnapshot.name || 'product' %>">
               <% } else { %>
                 <div class="order-thumb order-thumb-placeholder" aria-hidden="true">🌿</div>
               <% } %>
@@ -82,10 +82,23 @@
             </div>
 
             <dl class="product-meta order-meta">
-              <div>
-                <dt>Price at request</dt>
-                <dd><%= formatMoney(order.productSnapshot?.price, order.productSnapshot?.currency || 'FJD') %> / <%= order.unit %><br><small><%= orderVatSummary(order) %></small></dd>
-              </div>
+				<div>
+					<dt>
+						<%= isOrderDiscounted(order) ? 'Discounted price' : 'Price at request' %>
+					</dt>
+					<dd>
+						<%= formatMoney(orderUnitPrice(order), orderCurrency(order)) %> / <%= order.unit %><br>
+							<% if (isOrderDiscounted(order)) { %>
+							<small>
+								Original: <%= formatMoney(orderOriginalUnitPrice(order), orderCurrency(order)) %> / <%= order.unit %>
+							</small>
+							<br>
+								<% } %>
+								<small>
+									<%= orderVatSummary(order) %>
+								</small>
+							</dd>
+				</div>
               <div>
                 <dt>Total price</dt>
                 <dd><strong><%= formatMoney(orderTotalPrice(order), order.productSnapshot?.currency || 'FJD') %></strong></dd>
@@ -164,6 +177,41 @@
               </div>
             <% } %>
 
+			<% if (order.buyerPaymentReference) { %>
+  <div class="note-box farmer-response-box">
+	  <strong>Buyer payment details</strong>
+	  <p>
+		  Payment method:
+		  <strong>
+			  <%= paymentMethodLabel(order.buyerPaymentMethod) %>
+		  </strong>
+	  </p>
+	  
+				<p>
+					Reference:
+					<strong>
+						<%= order.buyerPaymentReference %>
+					</strong>
+				</p>
+
+				<% if (order.buyerPaymentNote) { %>
+				<p>
+					<%= order.buyerPaymentNote %>
+				</p>
+				<% } %>
+
+				<% if (order.buyerPaymentSubmittedAt) { %>
+				<p class="muted-text">
+					Submitted on <%= formatDateTime(order.buyerPaymentSubmittedAt) %>.
+				</p>
+				<% } %>
+
+				<p class="muted-text">
+					Verify this payment in your <%= paymentMethodLabel(order.buyerPaymentMethod)%> account before issuing the receipt.
+					</p>
+			</div>
+			<% } %>	
+				
             <% if (order.farmerResponse) { %>
               <div class="note-box farmer-response-box">
                 <strong>Your response</strong>
@@ -203,7 +251,11 @@
                 <a class="btn btn-secondary" href="/dashboard/reports/new?targetType=order&targetId=<%= order._id %>">Report order issue</a>
               <% } %>
             </div>
+				<% if (!isHistory && !order.receiptIssuedAt && (order.status === 'pending' || order.status === 'accepted')) { %>
 
+				<%- include('_price-adjustment-form', { order:order}) %>
+
+					<% } %>
             <% if (!isHistory && (order.status === 'pending' || order.status === 'accepted')) { %>
               <form class="order-status-form" action="/dashboard/farmer/orders/<%= order._id %>/status" method="POST">
                 <input type="hidden" name="_csrf" value="<%= csrfToken %>">

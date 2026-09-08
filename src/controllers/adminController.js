@@ -1,5 +1,5 @@
 
-const fs = require('fs/promises');
+
 const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
 const User = require('../models/User');
@@ -8,15 +8,18 @@ const { OrderRequest, ORDER_STATUSES } = require('../models/OrderRequest');
 const ContactMessage = require('../models/ContactMessage');
 const AuditLog = require('../models/AuditLog');
 const { Report } = require('../models/Report');
+const {
+    SubscriptionRenewalRequest
+} = require('../models/SubscriptionRenewalRequest');
 const { createNotification } = require('../services/notificationService');
 const { recordAuditLog } = require('../services/auditService');
 const {
     recordStockMovement
 } = require('../services/stockMovementService');
 const {
-    resolveUserDocumentPath,
-    isUserDocumentPathSafe
-} = require('../services/userDocumentService');
+    releaseProductSlot
+} = require('../services/productQuotaService');
+const { getSignedReadUrl } = require('../services/storageService');
 const { safeReturnTo } = require('../middleware/adminReauth');
 const {
     logger
@@ -28,6 +31,40 @@ const TRANSACTION_OPTIONS = {
     readPreference: 'primary',
     writeConcern: { w: 'majority' }
 };
+const { validationResult } = require('express-validator');
+
+const {
+    FARMER_MONTHLY_SUBSCRIPTION_PLAN,
+    FARMER_SUBSCRIPTION_STATUSES,
+    SUBSCRIPTION_PAYMENT_METHODS,
+    getFarmerSubscriptionPlanLabel
+} = require('../config/subscriptionPlans');
+
+const {
+    getFarmerSubscriptionSummary
+} = require('../services/subscriptionService');
+
+
+function addDays(date, days) {
+    const result = new Date(date);
+    result.setDate(result.getDate() + Number(days || 0));
+    return result;
+}
+
+function formatDateInput(value) {
+    if (!value) {
+        return '';
+    }
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+        return '';
+    }
+
+    return date.toISOString().slice(0, 10);
+}
+
 async function runBestEffort(label, task) {
     try {
         return await task();
@@ -75,8 +112,8 @@ function documentLabel(documentType) {
 }
 
 function getDocumentStatus(document = {}) {
-  if (!document?.filename) return 'pending';
-  return DOCUMENT_STATUSES.includes(document.status) ? document.status : 'pending';
+    if (!document?.key) return 'pending';
+    return DOCUMENT_STATUSES.includes(document.status) ? document.status : 'pending';
 }
 
 function areUserDocumentsApproved(user) {
@@ -242,7 +279,8 @@ async function dashboard(req, res, next) {
           recentLockedUsers,
           pendingDocuments,
           openReports,
-          recentAuditLogs
+          recentAuditLogs,
+          pendingSubscriptionRenewals
       ] = await Promise.all([
           User.countDocuments({}),
           User.countDocuments({
@@ -303,7 +341,10 @@ async function dashboard(req, res, next) {
           AuditLog.find({})
               .sort({ createdAt: -1 })
               .limit(8)
-              .lean()
+              .lean(),
+          SubscriptionRenewalRequest.countDocuments({
+              status: 'pending'
+          })
     ]);
 
     return res.render('admin/dashboard', {
@@ -317,8 +358,12 @@ async function dashboard(req, res, next) {
         { label: 'Active listings', value: activeProducts },
         { label: 'Total orders', value: totalOrders },
         { label: 'Buyer messages', value: unreadMessages },
-        { label: 'Documents pending review', value: pendingDocuments },
-        { label: 'Open reports', value: openReports }
+          { label: 'Documents pending review', value: pendingDocuments },
+          { label: 'Open reports', value: openReports },
+          {
+              label: 'Subscription renewals',
+              value: pendingSubscriptionRenewals
+          }
       ],
         recentUsers,
         recentOrders,
@@ -364,6 +409,12 @@ async function updateUserStatus(req, res, next) {
       req.session.error = 'User not found.';
       return res.redirect('/dashboard/admin/users');
     }
+      const result = validationResult(req);
+
+      if (!result.isEmpty()) {
+          req.session.error = result.array()[0].msg;
+          return res.redirect(`/dashboard/admin/users/${req.params.id}`);
+      }
 
     const nextStatus = normalizeStatus(req.body.accountStatus);
 
@@ -398,12 +449,24 @@ async function updateUserStatus(req, res, next) {
 
     const previousStatus = user.accountStatus || 'pending_approval';
     user.accountStatus = nextStatus;
-    user.statusNote = req.body.statusNote || '';
+      user.statusNote = String(req.body.statusNote || '').trim();
 
-    if (nextStatus === 'active') {
-      user.approvedAt = user.approvedAt || new Date();
-      user.suspendedAt = null;
-    }
+      if (nextStatus === 'active') {
+          const now = new Date();
+
+          user.approvedAt = user.approvedAt || now;
+          user.suspendedAt = null;
+
+          if (user.role === 'farmer' && (user.farmerSubscription?.status || 'none') === 'none') {
+              user.farmerSubscription.plan = FARMER_MONTHLY_SUBSCRIPTION_PLAN.key;
+              user.farmerSubscription.status = 'trialing';
+              user.farmerSubscription.startedAt = now;
+              user.farmerSubscription.endsAt = addDays(now, FARMER_MONTHLY_SUBSCRIPTION_PLAN.trialDays);
+              user.farmerSubscription.note = 'Automatic 30-day trial started when farmer account was approved.';
+              user.farmerSubscription.updatedAt = now;
+              user.farmerSubscription.updatedBy = req.session.user.id;
+          }
+      }
 
     if (nextStatus === 'suspended') {
       user.suspendedAt = new Date();
@@ -512,6 +575,8 @@ async function removeProduct(req, res, next) {
                     return;
                 }
 
+                await releaseProductSlot(removedProduct.farmer, session);
+
                 await recordStockMovement(
                     {
                         farmer: removedProduct.farmer,
@@ -589,6 +654,98 @@ async function removeProduct(req, res, next) {
     }
 }
 
+async function updateFarmerSubscription(req, res, next) {
+    try {
+        if (!isValidObjectId(req.params.id)) {
+            req.session.error = 'User not found.';
+            return res.redirect('/dashboard/admin/users');
+        }
+
+        const result = validationResult(req);
+
+        if (!result.isEmpty()) {
+            req.session.error = result.array()[0].msg;
+            return res.redirect(`/dashboard/admin/users/${req.params.id}`);
+        }
+
+        const user = await User.findById(req.params.id);
+
+        if (!user) {
+            req.session.error = 'User not found.';
+            return res.redirect('/dashboard/admin/users');
+        }
+
+        if (user.role !== 'farmer') {
+            req.session.error = 'Subscriptions can only be managed for farmer accounts.';
+            return res.redirect(`/dashboard/admin/users/${user._id}`);
+        }
+
+        const previousSubscription = {
+            plan: user.farmerSubscription?.plan || FARMER_MONTHLY_SUBSCRIPTION_PLAN.key,
+            status: user.farmerSubscription?.status || 'none',
+            endsAt: user.farmerSubscription?.endsAt || null
+        };
+
+        const now = new Date();
+        const status = req.body.subscriptionStatus;
+
+        let endsAt = req.body.subscriptionEndsAt
+            ? new Date(`${req.body.subscriptionEndsAt}T23:59:59.999`)
+            : null;
+
+        if (['trialing', 'active'].includes(status) && !endsAt) {
+            endsAt = addDays(now, FARMER_MONTHLY_SUBSCRIPTION_PLAN.renewalDays);
+        }
+
+        user.farmerSubscription.plan = FARMER_MONTHLY_SUBSCRIPTION_PLAN.key;
+        user.farmerSubscription.status = status;
+        user.farmerSubscription.startedAt =
+            user.farmerSubscription.startedAt || now;
+        user.farmerSubscription.endsAt = endsAt;
+        user.farmerSubscription.lastPaymentMethod =
+            String(req.body.subscriptionPaymentMethod || '').trim();
+        user.farmerSubscription.lastPaymentReference =
+            String(req.body.subscriptionPaymentReference || '').trim();
+        user.farmerSubscription.note =
+            String(req.body.subscriptionNote || '').trim();
+        user.farmerSubscription.updatedAt = now;
+        user.farmerSubscription.updatedBy = req.session.user.id;
+
+        await user.save();
+
+        await recordAuditLog(req, {
+            action: 'user.subscription_updated',
+            targetType: 'User',
+            target: user._id,
+            targetLabel: user.email,
+            message: 'Farmer subscription was updated by admin.',
+            metadata: {
+                previousSubscription,
+                nextSubscription: {
+                    plan: user.farmerSubscription.plan,
+                    status: user.farmerSubscription.status,
+                    endsAt: user.farmerSubscription.endsAt,
+                    paymentMethod: user.farmerSubscription.lastPaymentMethod,
+                    paymentReference: user.farmerSubscription.lastPaymentReference
+                }
+            }
+        });
+
+        await createNotification({
+            recipient: user._id,
+            actor: req.session.user.id,
+            actorRole: 'admin',
+            title: 'Farmer subscription updated',
+            message: `Your farmer subscription is now ${status} on the ${getFarmerSubscriptionPlanLabel()} plan.`,
+            link: '/dashboard/farmer'
+        });
+
+        req.session.success = `${user.name}'s farmer subscription was updated.`;
+        return res.redirect(`/dashboard/admin/users/${user._id}`);
+    } catch (error) {
+        return next(error);
+    }
+}
 
 async function getUserDetails(req, res, next) {
   try {
@@ -626,7 +783,12 @@ async function getUserDetails(req, res, next) {
       title: `User details: ${user.name}`,
       user,
       stats: { productCount, orderCount, messageCount },
-      printMode: false
+        printMode: false,
+        subscriptionMonthlyPlan: FARMER_MONTHLY_SUBSCRIPTION_PLAN,
+        subscriptionStatuses: FARMER_SUBSCRIPTION_STATUSES,
+        subscriptionPaymentMethods: SUBSCRIPTION_PAYMENT_METHODS,
+        subscriptionSummary: getFarmerSubscriptionSummary(user),
+        formatDateInput
     });
   } catch (error) {
     return next(error);
@@ -657,12 +819,17 @@ async function printUserDetails(req, res, next) {
       user.role === 'farmer' ? ContactMessage.countDocuments({ farmer: user._id }) : 0
     ]);
 
-    return res.render('admin/user-show', {
-      title: `Print user details: ${user.name}`,
-      user,
-      stats: { productCount, orderCount, messageCount },
-      printMode: true
-    });
+      return res.render('admin/user-show', {
+          title: `Print user details: ${user.name}`,
+          user,
+          stats: { productCount, orderCount, messageCount },
+          printMode: true,
+          subscriptionMonthlyPlan: FARMER_MONTHLY_SUBSCRIPTION_PLAN,
+          subscriptionStatuses: FARMER_SUBSCRIPTION_STATUSES,
+          subscriptionPaymentMethods: SUBSCRIPTION_PAYMENT_METHODS,
+          subscriptionSummary: getFarmerSubscriptionSummary(user),
+          formatDateInput
+      });
   } catch (error) {
     return next(error);
   }
@@ -701,112 +868,32 @@ function getDocumentKey(documentType) {
 }
 
 function safeDownloadName(document) {
-  return String(document.originalName || document.filename || 'verification-document')
-    .replace(/["\r\n]/g, '')
-    .trim() || 'verification-document';
+    return String(document.originalName || 'verification-document')
+        .replace(/["\r\n]/g, '')
+        .trim() || 'verification-document';
 }
 
 
 
-async function sendUserDocument(
-    req,
-    res,
-    disposition
-) {
+async function sendUserDocument(req, res, disposition) {
     if (!isValidObjectId(req.params.id)) {
         req.session.error = 'User not found.';
-
-        return res.redirect(
-            '/dashboard/admin/users'
-        );
+        return res.redirect('/dashboard/admin/users');
     }
 
-    const docKey = getDocumentKey(
-        req.params.documentType
-    );
+    const docKey = getDocumentKey(req.params.documentType);
 
     if (!docKey) {
         req.session.error = 'Document not found.';
-
-        return res.redirect(
-            `/dashboard/admin/users/${req.params.id}`
-        );
+        return res.redirect(`/dashboard/admin/users/${req.params.id}`);
     }
 
-    const user = await User.findById(
-        req.params.id
-    ).lean();
+    const user = await User.findById(req.params.id).lean();
+    const document = user?.verificationDocuments?.[docKey];
 
-    const document =
-        user?.verificationDocuments?.[docKey];
-
-    const absolutePath =
-        resolveUserDocumentPath(document);
-
-    if (!user || !absolutePath) {
+    if (!user || !document?.key) {
         req.session.error = 'Document not found.';
-
-        return res.redirect(
-            '/dashboard/admin/users'
-        );
-    }
-
-    if (!isUserDocumentPathSafe(absolutePath)) {
-        await recordAuditLog(req, {
-            action: 'document.access_blocked',
-            targetType: 'User',
-            target: user._id,
-            targetLabel: user.email,
-            category: 'security',
-            severity: 'critical',
-            message:
-                'Blocked unsafe verification document path access.',
-            metadata: {
-                documentType:
-                    req.params.documentType,
-                storageKey:
-                    document.storageKey ||
-                    document.filename ||
-                    ''
-            }
-        });
-
-        req.session.error =
-            'Document access was blocked for security reasons.';
-
-        return res.redirect(
-            `/dashboard/admin/users/${user._id}`
-        );
-    }
-
-    try {
-        await fs.access(absolutePath);
-    } catch (fileError) {
-        await recordAuditLog(req, {
-            action: 'document.file_missing',
-            targetType: 'User',
-            target: user._id,
-            targetLabel: user.email,
-            category: 'security',
-            severity: 'warning',
-            message:
-                'Verification document record exists but the file could not be found.',
-            metadata: {
-                documentType:
-                    req.params.documentType,
-                storageKey:
-                    document.storageKey ||
-                    document.filename ||
-                    ''
-            }
-        });
-
-        req.session.error =
-            'The verification document file could not be found.';
-
-        return res.redirect(
-            `/dashboard/admin/users/${user._id}`
-        );
+        return res.redirect('/dashboard/admin/users');
     }
 
     await recordAuditLog(req, {
@@ -820,48 +907,24 @@ async function sendUserDocument(
         category: 'document',
         severity: 'info',
         message:
-            `${documentLabel(
-                req.params.documentType
-            )} ${disposition === 'inline'
+            `${documentLabel(req.params.documentType)} ${disposition === 'inline'
                 ? 'viewed online'
                 : 'downloaded'
             } by admin.`,
         metadata: {
-            documentType:
-                req.params.documentType,
-            filename: document.filename,
-            storageKey:
-                document.storageKey ||
-                document.filename ||
-                ''
+            documentType: req.params.documentType,
+            key: document.key
         }
     });
 
-    const filename =
-        safeDownloadName(document);
+    const filename = safeDownloadName(document);
 
-    res.setHeader(
-        'Content-Type',
-        document.mimetype ||
-        'application/octet-stream'
-    );
+    const signedUrl = await getSignedReadUrl(document.key, 300, {
+        contentType: document.mimetype || 'application/octet-stream',
+        contentDisposition: `${disposition}; filename="${filename}"`
+    });
 
-    res.setHeader(
-        'Content-Disposition',
-        `${disposition}; filename="${filename}"`
-    );
-
-    res.setHeader(
-        'X-Content-Type-Options',
-        'nosniff'
-    );
-
-    res.setHeader(
-        'Cache-Control',
-        'no-store'
-    );
-
-    return res.sendFile(absolutePath);
+    return res.redirect(signedUrl);
 }
 
 async function viewUserDocument(req, res, next) {
@@ -887,6 +950,12 @@ async function updateUserDocumentStatus(req, res, next) {
       req.session.error = 'User not found.';
       return res.redirect('/dashboard/admin/users');
     }
+      const result = validationResult(req);
+
+      if (!result.isEmpty()) {
+          req.session.error = result.array()[0].msg;
+          return res.redirect(`/dashboard/admin/users/${req.params.id}`);
+      }
 
     const docKey = getDocumentKey(req.params.documentType);
     const nextStatus = normalizeDocumentStatus(req.body.documentStatus);
@@ -905,7 +974,7 @@ async function updateUserDocumentStatus(req, res, next) {
 
     const document = user.verificationDocuments?.[docKey];
 
-    if (!document?.filename) {
+    if (!document?.key) {
       req.session.error = 'That document has not been uploaded.';
       return res.redirect(`/dashboard/admin/users/${user._id}`);
     }
@@ -1265,7 +1334,8 @@ module.exports = {
   showAdminReauth,
   verifyAdminReauth,
   dashboard,
-  users,
+    users,
+    updateFarmerSubscription,
   getUserDetails,
   printUserDetails,
   printUsersList,

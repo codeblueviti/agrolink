@@ -4,7 +4,9 @@ const {
   getOrderReference,
   getReceiptReference,
   getOrderCurrency,
-  getOrderUnitPrice,
+    getOrderUnitPrice,
+    getOrderOriginalUnitPrice,
+    isOrderDiscounted,
   getOrderSubtotal,
   getOrderVatAmount,
   getOrderTotalPrice,
@@ -254,7 +256,12 @@ function buildOrderPdf(order) {
         ['Product location', order.productSnapshot?.location || 'Not recorded']
       ],
       [
-        ['Unit price', formatMoney(getOrderUnitPrice(order), currency)],
+          [
+              'Unit price',
+              isOrderDiscounted(order)
+                  ? `${formatMoney(getOrderUnitPrice(order), currency)} / ${order.unit} (original ${formatMoney(getOrderOriginalUnitPrice(order), currency)} / ${order.unit})`
+                  : `${formatMoney(getOrderUnitPrice(order), currency)} / ${order.unit}`
+          ],
         ['Subtotal', formatMoney(getOrderSubtotal(order), currency)],
         ['VAT', `${getOrderVatSummary(order)} · ${formatMoney(getOrderVatAmount(order), currency)}`],
         ['Total price', formatMoney(getOrderTotalPrice(order), currency)]
@@ -296,9 +303,11 @@ function buildOrderPdf(order) {
     writeSectionTitle(doc, 'Payment details');
     writeTwoColumnRows(doc,
       [
-        ['Payment method', getPaymentMethodLabel(order.paymentMethod)],
+          ['Payment method', getPaymentMethodLabel(order.paymentMethod || order.buyerPaymentMethod) || 'Not recorded'],
         ['Amount paid', order.paymentStatus === 'paid' ? formatMoney(order.amountPaid || getOrderTotalPrice(order), currency) : 'Not paid yet'],
-        ['Payment reference', order.paymentReference || 'Not recorded'],
+          ['Payment reference', order.paymentReference || order.buyerPaymentReference || 'Not recorded'],
+          ['Buyer payment note', order.buyerPaymentNote || 'Not recorded'],
+          ['Buyer submitted reference', order.buyerPaymentReference || 'Not submitted'],
         ['Payment confirmed', formatDateTime(order.paymentConfirmedAt)]
       ],
       [

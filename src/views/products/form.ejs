@@ -92,19 +92,22 @@
           <span class="field-hint">Upload one JPG, PNG, or WebP image. Maximum file size: 10MB.</span>
         </label>
 
-        <% if (mode === 'edit' && product.image && product.image.path) { %>
-          <div class="current-image-card">
-            <img src="<%= product.image.path %>" alt="Current photo for <%= product.name || 'this product' %>">
-            <div>
-              <strong>Current product photo</strong>
-              <span><%= product.image.originalName || product.image.filename || 'Uploaded image' %></span>
-              <label class="checkbox-row" for="removeImage">
-                <input id="removeImage" name="removeImage" type="checkbox" value="on">
-                Remove current photo
-              </label>
-            </div>
-          </div>
-        <% } %>
+			<% const currentProductImageSrc = product?.image?.key ? storageImagePath(product.image.key) : ''; %>
+
+<% if (mode === 'edit' && currentProductImageSrc) { %>
+			<div class="current-image-card">
+				<img src="<%= currentProductImageSrc %>" alt="Current photo for <%= product.name || 'this product' %>">				<div>
+					<strong>Current product photo</strong>
+					<span>
+						<%= product.image.originalName || 'Uploaded image' %>
+					</span>
+					<label class="checkbox-row" for="removeImage">
+						<input id="removeImage" name="removeImage" type="checkbox" value="on">
+        Remove current photo
+      </label>
+				</div>
+			</div>
+			<% } %>
 
         <label for="status">
           Availability status

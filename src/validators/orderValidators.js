@@ -14,7 +14,7 @@ const orderRequestRules = [
     .isEmail()
     .withMessage('Enter a valid contact email address.')
     .bail()
-    .normalizeEmail(),
+    .customSanitizer((value) => String(value || '').trim().toLowerCase()),
   body('buyerContactPhone')
     .optional({ checkFalsy: true })
     .trim()
@@ -32,6 +32,21 @@ const orderRequestRules = [
     .withMessage('Message must be 800 characters or fewer.')
 ];
 
+const buyerPaymentReferenceRules = [
+    body('buyerPaymentReference')
+        .trim()
+        .notEmpty()
+        .withMessage('M-PAiSA transaction reference is required.')
+        .bail()
+        .isLength({ max: 120 })
+        .withMessage('M-PAiSA transaction reference must be 120 characters or fewer.'),
+    body('buyerPaymentNote')
+        .optional({ checkFalsy: true })
+        .trim()
+        .isLength({ max: 300 })
+        .withMessage('Payment note must be 300 characters or fewer.')
+];
+
 const orderStatusRules = [
   body('status')
     .trim()
@@ -42,6 +57,21 @@ const orderStatusRules = [
     .trim()
     .isLength({ max: 500 })
     .withMessage('Response note must be 500 characters or fewer.')
+];
+
+const orderPriceAdjustmentRules = [
+    body('unitPrice')
+        .trim()
+        .notEmpty()
+        .withMessage('Discounted unit price is required.')
+        .bail()
+        .isFloat({ min: 0.01, max: 100000000 })
+        .withMessage('Discounted unit price must be greater than 0.'),
+    body('priceAdjustmentReason')
+        .optional({ checkFalsy: true })
+        .trim()
+        .isLength({ max: 300 })
+        .withMessage('Discount reason must be 300 characters or fewer.')
 ];
 
 const scheduleRequestRules = [
@@ -136,10 +166,36 @@ const receiptIssueRules = [
     .withMessage('Receipt note must be 500 characters or fewer.')
 ];
 
+const buyerPaymentMessageRules = [
+    body('buyerPaymentMethod')
+        .trim()
+        .notEmpty()
+        .withMessage('Payment method is required.')
+        .bail()
+        .isIn(['mpaisa', 'mycash', 'direct_deposit', 'cheque', 'cash'])
+        .withMessage('Choose a valid payment method.'),
+    body('buyerPaymentReference')
+        .trim()
+        .notEmpty()
+        .withMessage('Payment reference number is required.')
+        .bail()
+        .isLength({ max: 120 })
+        .withMessage('Payment reference number must be 120 characters or fewer.'),
+    body('buyerPaymentNote')
+        .optional({ checkFalsy: true })
+        .trim()
+        .isLength({ max: 500 })
+        .withMessage('Payment note must be 500 characters or fewer.')
+];
+
 module.exports = {
   orderRequestRules,
-  orderStatusRules,
+    orderStatusRules,
+    orderPriceAdjustmentRules,
+    buyerPaymentReferenceRules,
   scheduleRequestRules,
   farmerScheduleRules,
-  receiptIssueRules
+    receiptIssueRules,
+    buyerPaymentMessageRules
+    
 };

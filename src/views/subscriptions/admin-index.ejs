@@ -1,0 +1,239 @@
+<section class="dashboard-section">
+  <div class="container">
+    <div class="dashboard-hero">
+      <div>
+        <p class="eyebrow">Admin subscriptions</p>
+        <h1>Farmer renewal requests</h1>
+
+        <p>
+          Verify payment references and approve or reject
+          each farmer subscription renewal.
+        </p>
+      </div>
+
+      <a class="btn btn-secondary" href="/dashboard/admin">
+        Admin dashboard
+      </a>
+    </div>
+
+    <div class="metric-grid">
+      <% metrics.forEach((metric) => { %>
+        <article class="metric-card">
+          <span><%= metric.label %></span>
+          <strong><%= metric.value %></strong>
+        </article>
+      <% }) %>
+    </div>
+
+    <form
+      class="filter-bar"
+      action="/dashboard/admin/subscriptions"
+      method="GET"
+    >
+      <label>
+        Search farmer
+
+        <input
+          type="search"
+          name="q"
+          value="<%= filters.q %>"
+          maxlength="120"
+          placeholder="Name, email, farm, or location"
+        >
+      </label>
+
+      <label>
+        Status
+
+        <select name="status">
+          <option value="">All statuses</option>
+
+          <% statuses.forEach((status) => { %>
+            <option
+              value="<%= status %>"
+              <%= filters.status === status ? 'selected' : '' %>
+            >
+              <%= formatStatus(status) %>
+            </option>
+          <% }) %>
+        </select>
+      </label>
+
+      <button class="btn btn-primary" type="submit">
+        Search
+      </button>
+
+      <a
+        class="btn btn-secondary"
+        href="/dashboard/admin/subscriptions?status=pending"
+      >
+        Pending only
+      </a>
+    </form>
+
+    <% if (!requests.length) { %>
+      <div class="empty-state">
+        <span class="empty-icon">🧾</span>
+        <h2>No renewal requests found.</h2>
+
+        <p class="muted-text">
+          New farmer requests will appear here for review.
+        </p>
+      </div>
+    <% } else { %>
+      <div class="order-list">
+        <% requests.forEach((request) => { %>
+          <article class="order-card">
+            <div class="product-card-top order-card-topline">
+              <span class="product-category">
+                <%= request.farmer?.farmerProfile?.farmName ||
+                  request.farmer?.name ||
+                  'Farmer' %>
+              </span>
+
+              <span
+                class="status-pill status-<%= request.status %>"
+              >
+                <%= formatStatus(request.status) %>
+              </span>
+            </div>
+
+            <h2>
+              <%= request.farmer?.name ||
+                'Farmer account unavailable' %>
+            </h2>
+
+            <p class="muted-text">
+              <%= request.farmer?.email || '' %>
+              · submitted
+              <%= formatDateTime(request.createdAt) %>
+            </p>
+
+            <dl class="product-meta order-meta">
+              <div>
+                <dt>Amount</dt>
+                <dd>
+                  <%= formatMoney(request.amountFjd, 'FJD') %>
+                </dd>
+              </div>
+
+              <div>
+                <dt>Method</dt>
+                <dd>
+                  <%= paymentMethodLabel(request.paymentMethod) %>
+                </dd>
+              </div>
+
+              <div>
+                <dt>Payment reference</dt>
+                <dd><%= request.paymentReference %></dd>
+              </div>
+
+              <div>
+                <dt>Current subscription</dt>
+                <dd>
+                  <%= formatStatus(
+                    request.farmer?.farmerSubscription?.status ||
+                    'none'
+                  ) %>
+                </dd>
+              </div>
+
+              <div>
+                <dt>Current end date</dt>
+                <dd>
+                  <%= request.farmer?.farmerSubscription?.endsAt
+                    ? formatDate(
+                        request.farmer.farmerSubscription.endsAt
+                      )
+                    : 'Not set' %>
+                </dd>
+              </div>
+
+              <% if (request.subscriptionEndsAt) { %>
+                <div>
+                  <dt>Renewed end date</dt>
+                  <dd>
+                    <%= formatDate(request.subscriptionEndsAt) %>
+                  </dd>
+                </div>
+              <% } %>
+            </dl>
+
+            <% if (request.note) { %>
+              <div class="note-box">
+                <strong>Farmer note</strong>
+                <p><%= request.note %></p>
+              </div>
+            <% } %>
+
+            <% if (request.adminNote) { %>
+              <div class="note-box farmer-response-box">
+                <strong>Admin note</strong>
+                <p><%= request.adminNote %></p>
+              </div>
+            <% } %>
+
+            <% if (request.status === 'pending') { %>
+              <form
+                class="stacked-form"
+                action="/dashboard/admin/subscriptions/<%= request._id %>/review"
+                method="POST"
+                data-confirm="Save this subscription renewal decision?"
+              >
+                <input
+                  type="hidden"
+                  name="_csrf"
+                  value="<%= csrfToken %>"
+                >
+
+                <label for="adminNote-<%= request._id %>">
+                  Admin note
+
+                  <textarea
+                    id="adminNote-<%= request._id %>"
+                    name="adminNote"
+                    rows="3"
+                    maxlength="500"
+                    placeholder="Required when rejecting; optional when approving."
+                  ></textarea>
+                </label>
+
+                <div class="form-actions split-actions">
+                  <button
+                    class="btn btn-primary"
+                    type="submit"
+                    name="decision"
+                    value="approved"
+                  >
+                    Approve renewal
+                  </button>
+
+                  <button
+                    class="btn btn-danger"
+                    type="submit"
+                    name="decision"
+                    value="rejected"
+                  >
+                    Reject renewal
+                  </button>
+                </div>
+              </form>
+            <% } else { %>
+              <p class="muted-text">
+                Reviewed
+                <%= request.reviewedAt
+                  ? formatDateTime(request.reviewedAt)
+                  : 'date not recorded' %>
+
+                <% if (request.reviewedBy?.name) { %>
+                  by <%= request.reviewedBy.name %>
+                <% } %>
+              </p>
+            <% } %>
+          </article>
+        <% }) %>
+      </div>
+    <% } %>
+  </div>
+</section>

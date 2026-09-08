@@ -63,7 +63,7 @@
             <% report.evidence.forEach((file) => { %>
               <article class="mini-row">
                 <div>
-                  <h3><%= file.originalName || file.filename %></h3>
+                  <h3><%= file.originalName || 'Evidence file' %></h3>
                   <p class="muted-text"><%= file.mimetype %> · <%= Math.round((file.size || 0) / 1024) %> KB</p>
                 </div>
                 <div class="button-row print-hide">

@@ -2,7 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Writable } = require('node:stream');
 
-process.env.MONGODB_URI ||= 'mongodb://127.0.0.1:27017/agrolink-test';
+process.env.MONGODB_URI ||= 'mongodb://127.0.0.1:27017/test';
+process.env.MONGODB_DB_NAME = 'test';
 process.env.LOG_LEVEL = 'debug';
 
 function captureStream(stream, task) {

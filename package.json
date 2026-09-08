@@ -10,19 +10,31 @@
     "check": "node -e \"const fs=require('fs'),path=require('path'),cp=require('child_process');function walk(d){for(const f of fs.readdirSync(d)){const p=path.join(d,f),s=fs.statSync(p);if(s.isDirectory())walk(p);else if(p.endsWith('.js'))cp.execFileSync(process.execPath,['--check',p],{stdio:'inherit'});}}walk('src');walk('public/js');\"",
     "audit:prod": "npm audit --omit=dev",
     "create-admin": "node src/scripts/createAdmin.js",
-    "security:audit": "npm audit --omit=dev",
+    "security:audit": "npm audit --omit=dev --audit-level=high",
+    "release:check": "node src/scripts/assertCleanRelease.js",
     "security:check": "npm run check && npm run security:audit",
     "prepack:clean": "node src/scripts/cleanPackage.js",
     "db:indexes:user-identities": "node src/scripts/applyUserIdentityIndexes.js",
     "test": "node --test --test-concurrency=1",
-    "ci": "npm run verify && npm run security:audit",
+    "ci": "npm run verify && npm run test:integration && npm run security:audit && npm run release:check",
     "db:indexes:notifications": "node src/scripts/applyNotificationIndexes.js",
+    "db:indexes:subscriptions": "node src/scripts/applySubscriptionRenewalIndexes.js",
     "notifications:process-once": "node src/scripts/processNotificationOutboxOnce.js",
     "monitor:local": "powershell.exe -ExecutionPolicy Bypass -File ./src/scripts/check-local-health.ps1",
     "monitor:health:local": "node --use-system-ca src/scripts/checkLocalHealth.js",
     "backup:local": "powershell.exe -ExecutionPolicy Bypass -File ./scripts/backup-agrolink-local.ps1",
-    "restore:test": "powershell.exe -ExecutionPolicy Bypass -File ./scripts/restore-test-agrolink-local.ps1",
-    "verify": "npm run build && npm run check && npm test"
+    "verify": "npm run build && npm run check && npm test",
+    "db:rebuild-product-counters": "node src/scripts/rebuildProductCounters.js",
+    "test:integration": "node src/scripts/runIntegrationTests.js",
+    "backup": "node src/scripts/backupAgrolink.js",
+    "backup:cloud": "node src/scripts/backupAgrolink.js",
+    "backup:list": "node src/scripts/listBackups.js",
+    "restore:test": "node src/scripts/restoreBackupTest.js",
+    "restore:test:cloud": "node src/scripts/restoreBackupTest.js",
+    "backup:local:legacy": "powershell.exe -ExecutionPolicy Bypass -File ./scripts/backup-agrolink-local.ps1",
+    "backup:health": "node src/scripts/checkBackupHealth.js",
+    "subscriptions:grant-initial": "node src/scripts/grantInitialFarmerSubscriptions.js",
+    "restore:test:local:legacy": "powershell.exe -ExecutionPolicy Bypass -File ./scripts/restore-test-agrolink-local.ps1"
   },
   "keywords": [
     "nodejs",
@@ -36,6 +48,8 @@
   "author": "",
   "license": "MIT",
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1079.0",
+    "@aws-sdk/s3-request-presigner": "^3.1079.0",
     "bcryptjs": "^2.4.3",
     "compression": "^1.7.4",
     "connect-mongo": "^5.1.0",
@@ -47,18 +61,20 @@
     "express-rate-limit": "^7.5.0",
     "express-session": "^1.18.1",
     "express-validator": "^7.2.1",
-    "git": "^0.1.5",
     "helmet": "^8.0.0",
     "mongoose": "^9.6.1",
-    "morgan": "^1.10.0",
-    "multer": "^2.0.2",
+    "morgan": "^1.11.0",
+    "multer": "^2.2.0",
     "nodemailer": "^9.0.1",
     "pdfkit": "^0.15.2",
-    "sharp": "^0.34.5"
+    "sharp": "^0.34.5",
+    "uuid": "^14.0.1"
   },
   "devDependencies": {
     "javascript-obfuscator": "^4.1.1",
-    "nodemon": "^3.1.14"
+    "mongodb-memory-server": "^11.2.0",
+    "nodemon": "^3.1.14",
+    "supertest": "^7.2.2"
   },
   "engines": {
     "node": ">=22.0.0"

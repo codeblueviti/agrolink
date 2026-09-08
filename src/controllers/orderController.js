@@ -7,7 +7,12 @@ const { OrderRequest, ACTIVE_ORDER_STATUSES, CLOSED_ORDER_STATUSES } = require('
 const { createOrderNotification } = require('../services/notificationService');
 const { recordAuditLog } = require('../services/auditService');
 const { recordStockMovement } = require('../services/stockMovementService');
-const { getOrderReference, getReceiptReference, calculateOrderTotals } = require('../services/orderPresentationService');
+const {
+    getOrderReference,
+    getReceiptReference,
+    calculateOrderTotals,
+    getPaymentMethodLabel
+} = require('../services/orderPresentationService');
 const { buildOrderPdf, getOrderPdfFilename } = require('../services/orderPdfService');
 
 const ALL_ORDER_STATUSES = ['pending', 'accepted', 'rejected', 'completed', 'cancelled'];
@@ -16,6 +21,10 @@ const TRANSACTION_OPTIONS = {
   readPreference: 'primary',
   writeConcern: { w: 'majority' }
 };
+const { createUserMessage } = require('../services/messageService');
+const {
+    isActiveFarmerSubscription
+} = require('../services/subscriptionService');
 
 class OrderWorkflowError extends Error {
   constructor(message, redirectPath = '') {
@@ -57,6 +66,31 @@ function isValidObjectId(id) {
 
 function orderSubject(order) {
   return order.productSnapshot?.name || 'produce request';
+}
+
+function buildBuyerPaymentMessage(order) {
+    const orderNumber = getOrderReference(order);
+    const methodLabel = getPaymentMethodLabel(order.buyerPaymentMethod);
+    const reference = order.buyerPaymentReference || 'Not provided';
+    const amount = order.productSnapshot?.totalPrice || 0;
+    const currency = order.productSnapshot?.currency || 'FJD';
+
+    const lines = [
+        `Payment has been made for order ${orderNumber}.`,
+        '',
+        `Order number: ${orderNumber}`,
+        `Payment method: ${methodLabel}`,
+        `Payment reference: ${reference}`,
+        `Amount: ${currency} ${Number(amount || 0).toFixed(2)}`
+    ];
+
+    if (order.buyerPaymentNote) {
+        lines.push('', `Buyer note: ${order.buyerPaymentNote}`);
+    }
+
+    lines.push('', 'Please verify this payment before issuing the receipt.');
+
+    return lines.join('\n');
 }
 
 function pushHistory(order, action, actorRole, note = '') {
@@ -310,25 +344,34 @@ async function restoreInventoryForCancelledAcceptedOrder(order, session) {
 }
 
 async function findAvailableProduct(productId) {
-  if (!isValidObjectId(productId)) {
-    return null;
-  }
+    if (!isValidObjectId(productId)) {
+        return null;
+    }
 
-  const product = await Product.findOne({ _id: productId, status: 'available', removedAt: null, quantity: { $gt: 0 } })
-    .populate('farmer', 'name email accountStatus farmerProfile profileImage')
-    .lean();
+    const product = await Product.findOne({
+        _id: productId,
+        status: 'available',
+        removedAt: null,
+        quantity: { $gt: 0 }
+    })
+        .populate('farmer', 'name email accountStatus farmerProfile role profileImage farmerSubscription');
 
-  if (!product || !product.farmer || (product.farmer.accountStatus || 'active') !== 'active') {
-    return null;
-  }
+    if (
+        !product ||
+        !product.farmer ||
+        (product.farmer.accountStatus || 'active') !== 'active' ||
+        !isActiveFarmerSubscription(product.farmer)
+    ) {
+        return null;
+    }
 
-  return product;
+    return product;
 }
 
 function populateOrderQuery(query) {
   return query
     .populate('product', 'name status image quantity unit')
-    .populate('farmer', 'name email accountStatus farmerProfile profileImage')
+      .populate('farmer', 'name email role accountStatus farmerProfile profileImage farmerSubscription')
     .populate('buyer', 'name email buyerProfile profileImage');
 }
 
@@ -405,20 +448,22 @@ async function createOrderRequest(req, res, next) {
       buyerContactPhone: req.body.buyerContactPhone || '',
       deliveryNote: req.body.deliveryNote || '',
       message: req.body.message || '',
-      productSnapshot: {
-        name: product.name,
-        category: product.category,
-        price: product.price,
-        currency: product.currency,
-        vatMode: product.vatMode || 'none',
-        vatRate: product.vatRate || 0,
-        subtotalExVat: totals.subtotalExVat,
-        vatAmount: totals.vatAmount,
-        totalPrice: totals.totalPrice,
-        location: product.location,
-        imagePath: product.image?.path || '',
-        quantityAvailableAtRequest: product.quantity
-      },
+            productSnapshot: {
+                name: product.name,
+                category: product.category,
+                originalPrice: product.price,
+                price: product.price,
+                currency: product.currency,
+            vatMode: product.vatMode || 'none',
+            vatRate: product.vatRate || 0,
+            subtotalExVat: totals.subtotalExVat,
+            vatAmount: totals.vatAmount,
+            totalPrice: totals.totalPrice,
+            location: product.location,
+            imageKey: product.image?.key || '',
+            imageBucket: product.image?.bucket || '',
+            quantityAvailableAtRequest: product.quantity
+        },
       buyerSnapshot: {
         name: buyer?.buyerProfile?.organization || buyer?.buyerProfile?.contactName || buyer?.name || req.session.user.name,
         email: buyer?.email || req.session.user.email
@@ -1306,6 +1351,305 @@ function getFarmerPaymentSnapshot(farmer) {
   };
 }
 
+async function updateFarmerOrderPrice(req, res, next) {
+    try {
+        const result = validationResult(req);
+
+        if (!result.isEmpty()) {
+            req.session.error = result.array()[0].msg;
+            return res.redirect('/dashboard/farmer/orders');
+        }
+
+        if (!isValidObjectId(req.params.id)) {
+            req.session.error = 'Order not found.';
+            return res.redirect('/dashboard/farmer/orders');
+        }
+
+        const discountedUnitPrice = toNumber(req.body.unitPrice);
+        const reason = String(req.body.priceAdjustmentReason || '').trim();
+        let order;
+
+        await mongoose.connection.transaction(async (session) => {
+            order = await OrderRequest.findOne({
+                _id: req.params.id,
+                farmer: req.session.user.id
+            }).session(session);
+
+            if (!order) {
+                throw workflowError('Order not found.', '/dashboard/farmer/orders');
+            }
+
+            if (!['pending', 'accepted'].includes(order.status)) {
+                throw workflowError(
+                    'Only pending or accepted orders can have their price updated.',
+                    getOrderRedirectForRole('farmer', order)
+                );
+            }
+
+            if (order.receiptIssuedAt || order.receiptStatus === 'issued') {
+                throw workflowError(
+                    'The price cannot be changed after a receipt has been issued.',
+                    getOrderRedirectForRole('farmer', order)
+                );
+            }
+
+            const originalUnitPrice = toNumber(
+                order.productSnapshot?.originalPrice || order.productSnapshot?.price
+            );
+
+            if (originalUnitPrice <= 0) {
+                throw workflowError(
+                    'The original product price is missing, so this order price cannot be changed safely.',
+                    getOrderRedirectForRole('farmer', order)
+                );
+            }
+
+            if (discountedUnitPrice > originalUnitPrice) {
+                throw workflowError(
+                    'The discounted unit price cannot be higher than the original unit price.',
+                    getOrderRedirectForRole('farmer', order)
+                );
+            }
+
+            const totals = calculateOrderTotals({
+                unitPrice: discountedUnitPrice,
+                quantity: order.requestedQuantity,
+                vatMode: order.productSnapshot?.vatMode || 'none',
+                vatRate: order.productSnapshot?.vatRate || 0
+            });
+
+            order.productSnapshot.originalPrice = originalUnitPrice;
+            order.productSnapshot.price = discountedUnitPrice;
+            order.productSnapshot.subtotalExVat = totals.subtotalExVat;
+            order.productSnapshot.vatAmount = totals.vatAmount;
+            order.productSnapshot.totalPrice = totals.totalPrice;
+            order.productSnapshot.priceAdjustedAt = new Date();
+            order.productSnapshot.priceAdjustedBy = req.session.user.id;
+            order.productSnapshot.priceAdjustmentReason = reason;
+
+            pushHistory(
+                order,
+                discountedUnitPrice < originalUnitPrice ? 'Order discount applied' : 'Order price updated',
+                'farmer',
+                reason || `Unit price updated from ${originalUnitPrice.toFixed(2)} to ${discountedUnitPrice.toFixed(2)}.`
+            );
+
+            await order.save({ session });
+        }, TRANSACTION_OPTIONS);
+
+        await recordAuditLog(req, {
+            action: 'order.price_updated',
+            targetType: 'OrderRequest',
+            target: order._id,
+            targetLabel: order.productSnapshot?.name || 'Order request',
+            message: 'Farmer updated the unit price for an order.',
+            metadata: {
+                originalUnitPrice: order.productSnapshot?.originalPrice,
+                updatedUnitPrice: order.productSnapshot?.price,
+                totalPrice: order.productSnapshot?.totalPrice
+            }
+        });
+
+        await createOrderNotification({
+            recipient: order.buyer,
+            actor: req.session.user.id,
+            actorRole: 'farmer',
+            title: 'Order price updated',
+            message: `The farmer updated the price for your ${orderSubject(order)} order.`,
+            link: `/dashboard/buyer/orders/${order._id}`
+        });
+
+        req.session.success = 'Order price updated successfully.';
+        return res.redirect(`/dashboard/farmer/orders/${order._id}`);
+    } catch (error) {
+        const handled = redirectWorkflowError(
+            req,
+            res,
+            error,
+            '/dashboard/farmer/orders'
+        );
+
+        if (handled) {
+            return;
+        }
+
+        return next(error);
+    }
+}
+
+async function submitBuyerPaymentReference(req, res, next) {
+    try {
+        const result = validationResult(req);
+
+        if (!result.isEmpty()) {
+            req.session.error = result.array()[0].msg;
+            return res.redirect('/dashboard/buyer/orders');
+        }
+
+        if (!isValidObjectId(req.params.id)) {
+            req.session.error = 'Order not found.';
+            return res.redirect('/dashboard/buyer/orders');
+        }
+
+        const order = await OrderRequest.findOne({
+            _id: req.params.id,
+            buyer: req.session.user.id
+        });
+
+        if (!order) {
+            req.session.error = 'Order not found.';
+            return res.redirect('/dashboard/buyer/orders');
+        }
+
+        if (order.status !== 'accepted') {
+            req.session.error = 'Payment reference can only be submitted after the farmer accepts the order.';
+            return res.redirect(getOrderRedirectForRole('buyer', order));
+        }
+
+        if (order.receiptIssuedAt || order.paymentStatus === 'paid') {
+            req.session.error = 'This order is already marked as paid.';
+            return res.redirect(getOrderRedirectForRole('buyer', order));
+        }
+
+        order.buyerPaymentMethod = 'mpaisa';
+        order.buyerPaymentReference = req.body.buyerPaymentReference;
+        order.buyerPaymentNote = req.body.buyerPaymentNote || '';
+        order.buyerPaymentSubmittedAt = new Date();
+
+        pushHistory(
+            order,
+            'M-PAiSA payment reference submitted',
+            'buyer',
+            `Buyer submitted M-PAiSA reference: ${order.buyerPaymentReference}.`
+        );
+
+        await order.save();
+
+        await recordAuditLog(req, {
+            action: 'order.payment_reference_submitted',
+            targetType: 'OrderRequest',
+            target: order._id,
+            targetLabel: order.productSnapshot?.name || 'Order request',
+            message: 'Buyer submitted an M-PAiSA payment reference.',
+            metadata: {
+                paymentMethod: 'mpaisa',
+                paymentReference: order.buyerPaymentReference
+            }
+        });
+
+        await createOrderNotification({
+            recipient: order.farmer,
+            actor: req.session.user.id,
+            actorRole: 'buyer',
+            title: 'M-PAiSA payment reference submitted',
+            message: `The buyer submitted an M-PAiSA payment reference for ${orderSubject(order)}. Verify it before issuing the receipt.`,
+            link: `/dashboard/farmer/orders/${order._id}`
+        });
+
+        req.session.success = 'M-PAiSA payment reference submitted. The farmer will verify it and issue a receipt.';
+        return res.redirect(`/dashboard/buyer/orders/${order._id}`);
+    } catch (error) {
+        return next(error);
+    }
+}
+
+async function submitBuyerPaymentMessage(req, res, next) {
+    try {
+        const result = validationResult(req);
+
+        if (!result.isEmpty()) {
+            req.session.error = result.array()[0].msg;
+            return res.redirect('/dashboard/buyer/orders');
+        }
+
+        if (!isValidObjectId(req.params.id)) {
+            req.session.error = 'Order not found.';
+            return res.redirect('/dashboard/buyer/orders');
+        }
+
+        const order = await OrderRequest.findOne({
+            _id: req.params.id,
+            buyer: req.session.user.id
+        });
+
+        if (!order) {
+            req.session.error = 'Order not found.';
+            return res.redirect('/dashboard/buyer/orders');
+        }
+
+        if (order.status !== 'accepted') {
+            req.session.error = 'Payment details can only be sent after the farmer accepts the order.';
+            return res.redirect(getOrderRedirectForRole('buyer', order));
+        }
+
+        if (order.receiptIssuedAt || order.paymentStatus === 'paid') {
+            req.session.error = 'This order is already marked as paid.';
+            return res.redirect(getOrderRedirectForRole('buyer', order));
+        }
+
+        order.buyerPaymentMethod = req.body.buyerPaymentMethod;
+        order.buyerPaymentReference = req.body.buyerPaymentReference;
+        order.buyerPaymentNote = req.body.buyerPaymentNote || '';
+        order.buyerPaymentSubmittedAt = new Date();
+        order.buyerPaymentMessageSentAt = new Date();
+
+        const paymentMessage = buildBuyerPaymentMessage(order);
+
+        pushHistory(
+            order,
+            'Payment details sent to farmer',
+            'buyer',
+            `Buyer sent ${getPaymentMethodLabel(order.buyerPaymentMethod)} payment reference ${order.buyerPaymentReference}.`
+        );
+
+        await order.save();
+
+        /*
+         * This creates an in-app notification for the farmer.
+         * If your app has a separate Message model/controller, see Step 7 below
+         * to also create a real message thread entry.
+         */
+        const paymentMessageRecord = await createUserMessage({
+            senderId: req.session.user.id,
+            recipientId: order.farmer,
+            subject: `Payment details for ${getOrderReference(order)}`,
+            body: paymentMessage,
+            messageType: 'order_message',
+            relatedProduct: order.product,
+            relatedOrder: order._id,
+            productSnapshot: {
+                name: order.productSnapshot?.name || '',
+                category: order.productSnapshot?.category || '',
+                location: order.productSnapshot?.location || ''
+            },
+            orderSnapshot: {
+                reference: getOrderReference(order),
+                productName: order.productSnapshot?.name || '',
+                status: order.status || ''
+            }
+        });
+
+        await recordAuditLog(req, {
+            action: 'order.payment_message_sent',
+            targetType: 'OrderRequest',
+            target: order._id,
+            targetLabel: order.productSnapshot?.name || 'Order request',
+            message: 'Buyer sent payment method and reference to the farmer.',
+            metadata: {
+                orderReference: getOrderReference(order),
+                paymentMethod: order.buyerPaymentMethod,
+                paymentReference: order.buyerPaymentReference,
+                messageId: paymentMessageRecord._id
+            }
+        });
+
+        req.session.success = 'Payment details sent to the farmer. The farmer will verify the payment before issuing a receipt.';
+        return res.redirect(`/dashboard/buyer/orders/${order._id}`);
+    } catch (error) {
+        return next(error);
+    }
+}
+
 async function issueFarmerReceipt(req, res, next) {
   try {
     const result = validationResult(req);
@@ -1427,8 +1771,10 @@ module.exports = {
   farmerOrders,
   farmerOrderHistory,
   cancelBuyerOrder,
-  updateFarmerOrderStatus,
-  requestBuyerSchedule,
+    updateFarmerOrderStatus,
+    updateFarmerOrderPrice,
+    submitBuyerPaymentReference,
+    requestBuyerSchedule,
   confirmBuyerScheduleProposal,
   updateFarmerSchedule,
   showBuyerOrder,
@@ -1437,5 +1783,6 @@ module.exports = {
   viewFarmerReceipt,
   printBuyerOrder,
   printFarmerOrder,
+  submitBuyerPaymentMessage,
   issueFarmerReceipt
 };

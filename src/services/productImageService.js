@@ -1,68 +1,71 @@
-const crypto = require('crypto');
-const fs = require('fs/promises');
-const path = require('path');
-const {
-  PRODUCT_IMAGE_UPLOAD_DIR,
-  PRODUCT_IMAGE_PUBLIC_PATH
-} = require('../config/productLimits');
-
 const { detectImageType } = require('./imageTypeService');
 const { reencodeImageToWebp } = require('./imageProcessingService');
 const {
-    logger
-} = require('./loggerService');
-async function saveProductImage(file) {
-  if (!file) return null;
+    buildStorageKey,
+    uploadBufferToStorage,
+    deleteFromStorage
+} = require('./storageService');
 
-  const detected = detectImageType(file.buffer);
+const { scanBufferWithClamAv } = require('./uploadScannerService');
 
-  if (!detected || detected.mimetype !== file.mimetype) {
-    throw new Error('Product image content must be a valid JPG, PNG, or WebP file.');
-  }
+async function saveProductImage(file, farmerId) {
+    if (!file) {
+        return null;
+    }
 
-  const sanitizedBuffer = await reencodeImageToWebp(file.buffer, {
-    width: 1600,
-    height: 1600,
-    quality: 82
-  });
+    await scanBufferWithClamAv(
+        file.buffer,
+        file.originalname || 'product-image'
+    );
 
-  await fs.mkdir(PRODUCT_IMAGE_UPLOAD_DIR, { recursive: true });
+    const detected = detectImageType(file.buffer);
 
-  const filename = `${Date.now()}-${crypto.randomUUID()}.webp`;
-  const absolutePath = path.join(PRODUCT_IMAGE_UPLOAD_DIR, filename);
-  await fs.writeFile(absolutePath, sanitizedBuffer, { flag: 'wx' });
+    if (!detected || detected.mimetype !== file.mimetype) {
+        throw new Error('Product image content must be a valid JPG, PNG, or WebP file.');
+    }
 
-  return {
-    filename,
-    path: `${PRODUCT_IMAGE_PUBLIC_PATH}/${filename}`,
-    mimetype: 'image/webp',
-    size: sanitizedBuffer.length,
-    originalName: String(file.originalname || '').slice(0, 180)
-  };
+    const storedBuffer = await reencodeImageToWebp(file.buffer, {
+        width: 1600,
+        height: 1600,
+        quality: 82
+    });
+
+    const key = buildStorageKey(
+        'products',
+        farmerId,
+        file.originalname || 'product-image.webp',
+        'webp'
+    );
+
+    const uploaded = await uploadBufferToStorage({
+        key,
+        buffer: storedBuffer,
+        mimetype: 'image/webp',
+        metadata: {
+            uploadedBy: String(farmerId),
+            uploadType: 'product-image'
+        }
+    });
+
+    return {
+        key: uploaded.key,
+        bucket: uploaded.bucket,
+        mimetype: 'image/webp',
+        size: storedBuffer.length,
+        originalName: String(file.originalname || '').slice(0, 180),
+        uploadedAt: new Date()
+    };
 }
 
 async function deleteProductImage(image) {
-  if (!image || !image.filename) return;
-
-  const safeFilename = path.basename(image.filename);
-  const absolutePath = path.join(PRODUCT_IMAGE_UPLOAD_DIR, safeFilename);
-
-  try {
-    await fs.unlink(absolutePath);
-  } catch (error) {
-    if (error.code !== 'ENOENT') {
-        logger.warn(
-            'Could not delete product image.',
-            {
-                event: 'product_image.delete.failed',
-                error
-            }
-        );
+    if (!image || !image.key) {
+        return;
     }
-  }
+
+    await deleteFromStorage(image.key);
 }
 
 module.exports = {
-  saveProductImage,
-  deleteProductImage
+    saveProductImage,
+    deleteProductImage
 };

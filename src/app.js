@@ -30,6 +30,8 @@ const contactRoutes = require('./routes/contactRoutes');
 const profileRoutes = require('./routes/profileRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 const reportRoutes = require('./routes/reportRoutes');
+const mediaRoutes = require('./routes/mediaRoutes');
+const subscriptionRoutes = require('./routes/subscriptionRoutes');
 const { attachNotificationLocals } = require('./middleware/notificationLocals');
 const {
     validateSessionUser
@@ -57,7 +59,15 @@ function loadAssetManifest() {
 }
 
 const assetManifest = loadAssetManifest();
+function storageImagePath(storageKey) {
+    const key = String(storageKey || '').trim();
 
+    if (!key) {
+        return '';
+    }
+
+    return `/dashboard/media/images/${Buffer.from(key, 'utf8').toString('base64url')}`;
+}
 function assetPath(sourcePath) {
   const normalizedPath = sourcePath.startsWith('/') ? sourcePath : `/${sourcePath}`;
   return assetManifest[normalizedPath] || normalizedPath;
@@ -155,6 +165,7 @@ app.get('/readyz', async (req, res) => {
 });
 
 app.locals.assetPath = assetPath;
+app.locals.storageImagePath = storageImagePath;
 
 app.set(
     'trust proxy',
@@ -210,26 +221,30 @@ app.use(express.urlencoded({ extended: false, limit: '50kb' }));
 app.use(express.json({ limit: '50kb' }));
 app.use(cookieParser(config.cookieSecret));
 
+const sessionStore = MongoStore.create({
+    mongoUrl: config.mongoUri,
+    dbName: config.mongoDatabaseName,
+    collectionName: 'sessions',
+    ttl: 60 * 60 * 24
+});
+app.locals.sessionStore = sessionStore;
+
 app.use(
-  session({
-    name: 'agrolink.sid',
-    secret: config.sessionSecret,
-    resave: false,
-    saveUninitialized: false,
-    rolling: true,
-    store: MongoStore.create({
-      mongoUrl: config.mongoUri,
-      collectionName: 'sessions',
-      ttl: 60 * 60 * 24
-    }),
-    unset: 'destroy',
-    cookie: {
-      httpOnly: true,
-      secure: config.isProduction,
-      sameSite: config.isProduction ? 'strict' : 'lax',
-      maxAge: 1000 * 60 * 60 * 24
-    }
-  })
+    session({
+        name: 'agrolink.sid',
+        secret: config.sessionSecret,
+        resave: false,
+        saveUninitialized: false,
+        rolling: true,
+        store: sessionStore,
+        unset: 'destroy',
+        cookie: {
+            httpOnly: true,
+            secure: config.isProduction,
+            sameSite: config.isProduction ? 'strict' : 'lax',
+            maxAge: 1000 * 60 * 60 * 24
+        }
+    })
 );
 
 app.use(validateSessionUser);
@@ -251,8 +266,10 @@ app.use('/dashboard', notificationRoutes);
 app.use('/dashboard', messageRoutes);
 app.use('/dashboard', contactRoutes);
 app.use('/dashboard', profileRoutes);
+app.use('/dashboard', subscriptionRoutes);
 app.use('/dashboard', adminRoutes);
 app.use('/dashboard', reportRoutes);
+app.use('/dashboard', mediaRoutes);
 
 function dashboardRedirectPath(req) {
   if (req.session.user?.role === 'buyer') return '/dashboard/buyer';

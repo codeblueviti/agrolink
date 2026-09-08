@@ -8,14 +8,14 @@
   <div class="form-row">
     <label for="paymentMethod-<%= order._id %>">
       Payment method
-      <select id="paymentMethod-<%= order._id %>" name="paymentMethod" required>
-        <option value="">Choose payment method</option>
-        <option value="cash">Cash</option>
-        <option value="mpaisa">M-PAiSA</option>
-        <option value="mycash">MyCash</option>
-        <option value="cheque">Cheque</option>
-        <option value="direct_deposit">Direct deposit</option>
-      </select>
+     <select id="paymentMethod-<%= order._id %>" name="paymentMethod" required>
+  <option value="">Select payment method</option>
+  <option value="cash" <%= (order.paymentMethod === 'cash' || (!order.paymentMethod && order.buyerPaymentMethod === 'cash')) ? 'selected' : '' %>>Cash</option>
+  <option value="mpaisa" <%= (order.paymentMethod === 'mpaisa' || (!order.paymentMethod && order.buyerPaymentMethod === 'mpaisa')) ? 'selected' : '' %>>M-PAiSA</option>
+  <option value="mycash" <%= (order.paymentMethod === 'mycash' || (!order.paymentMethod && order.buyerPaymentMethod === 'mycash')) ? 'selected' : '' %>>MyCash</option>
+  <option value="cheque" <%= (order.paymentMethod === 'cheque' || (!order.paymentMethod && order.buyerPaymentMethod === 'cheque')) ? 'selected' : '' %>>Cheque</option>
+  <option value="direct_deposit" <%= (order.paymentMethod === 'direct_deposit' || (!order.paymentMethod && order.buyerPaymentMethod === 'direct_deposit')) ? 'selected' : '' %>>Direct deposit</option>
+</select>
     </label>
     <label for="amountPaid-<%= order._id %>">
       Amount paid
@@ -24,7 +24,7 @@
   </div>
   <label for="paymentReference-<%= order._id %>">
     Payment reference, cheque number, or deposit note
-    <input id="paymentReference-<%= order._id %>" name="paymentReference" type="text" maxlength="120" placeholder="Optional reference number">
+    <input id="paymentReference-<%= order._id %>" name="paymentReference" type="text" maxlength="120" value="<%= order.paymentReference || order.buyerPaymentReference || '' %>">
   </label>
   <label for="receiptNote-<%= order._id %>">
     Receipt note

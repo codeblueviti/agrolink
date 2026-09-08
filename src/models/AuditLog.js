@@ -11,7 +11,8 @@ const AUDIT_ACTIONS = [
   'product.availability_updated',
   'product.removed',
   'order.created',
-  'order.status_updated',
+    'order.status_updated',
+    'order.price_updated',
   'order.cancelled',
   'order.receipt_issued',
   'order.fulfillment_requested',
@@ -19,7 +20,9 @@ const AUDIT_ACTIONS = [
   'order.fulfillment_confirm',
   'order.fulfillment_reschedule',
   'order.fulfillment_complete',
-  'order.fulfillment_cancel_schedule',
+    'order.fulfillment_cancel_schedule',
+    'order.payment_reference_submitted',
+    'order.payment_message_sent',
   'auth.login_success',
   'auth.login_failed',
   'auth.account_locked',
@@ -44,7 +47,11 @@ const AUDIT_ACTIONS = [
   'report.evidence_downloaded',
   'report.evidence_blocked',
   'admin.export_csv',
-  'admin.export_print_viewed'
+    'admin.export_print_viewed',
+    'user.subscription_updated',
+    'subscription.renewal_requested',
+    'subscription.renewal_approved',
+    'subscription.renewal_rejected'
 ];
 
 const auditLogSchema = new mongoose.Schema(
@@ -80,7 +87,17 @@ const auditLogSchema = new mongoose.Schema(
     },
         targetType: {
             type: String,
-            enum: ['User', 'Product', 'OrderRequest', 'ContactMessage', 'Message', 'Report', 'System', ''],
+            enum: [
+                'User',
+                'Product',
+                'OrderRequest',
+                'ContactMessage',
+                'Message',
+                'Report',
+                'SubscriptionRenewalRequest',
+                'System',
+                ''
+            ],
             default: ''
         },
     target: {
@@ -96,7 +113,21 @@ const auditLogSchema = new mongoose.Schema(
     },
         category: {
             type: String,
-            enum: ['auth', 'admin', 'document', 'profile', 'product', 'order', 'message', 'report', 'system', 'security', 'export', ''],
+            enum: [
+                'auth',
+                'admin',
+                'document',
+                'profile',
+                'product',
+                'order',
+                'message',
+                'report',
+                'subscription',
+                'system',
+                'security',
+                'export',
+                ''
+            ],
             default: '',
             index: true
         },

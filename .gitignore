@@ -9,6 +9,13 @@ yarn-error.log*
 coverage/
 .vs/
 .vscode/
+test-debug/
+
+
+# Backup artifacts
+backup/
+backups/
+restore-test-output/
 
 public/uploads/products/*
 !public/uploads/products/.gitkeep

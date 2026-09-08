@@ -21,14 +21,18 @@ const REPORT_ADMIN_ACTIONS = ['none', 'warned_user', 'suspended_user', 'removed_
 
 const evidenceSchema = new mongoose.Schema(
   {
-        filename: { type: String, trim: true, maxlength: 180, default: '' },
-        storageKey: {
+        key: {
             type: String,
             trim: true,
-            maxlength: 700,
+            maxlength: 1024,
             default: ''
         },
-    storagePath: { type: String, trim: true, maxlength: 700, default: '' },
+        bucket: {
+            type: String,
+            trim: true,
+            maxlength: 180,
+            default: ''
+        },
     mimetype: { type: String, enum: [...ALLOWED_REPORT_EVIDENCE_MIME_TYPES, ''], default: '' },
     size: { type: Number, min: 0, max: MAX_REPORT_EVIDENCE_SIZE_BYTES, default: 0 },
     originalName: { type: String, trim: true, maxlength: 180, default: '' },

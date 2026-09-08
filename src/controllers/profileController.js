@@ -6,6 +6,9 @@ const { OrderRequest } = require('../models/OrderRequest');
 const { saveProfileImage, deleteProfileImage } = require('../services/profileImageService');
 const { createAdminNotifications } = require('../services/notificationService');
 const { recordAuditLog } = require('../services/auditService');
+const {
+    isActiveFarmerSubscription
+} = require('../services/subscriptionService');
 
 function isDuplicatePhoneError(error) {
     return (
@@ -73,13 +76,14 @@ function redirectToRoleDashboard(req, fallback = '/dashboard') {
 }
 
 function emptyProfileImage() {
-  return {
-    filename: '',
-    path: '',
-    mimetype: '',
-    size: 0,
-    originalName: ''
-  };
+    return {
+        key: '',
+        bucket: '',
+        mimetype: '',
+        size: 0,
+        originalName: '',
+        uploadedAt: null
+    };
 }
 
 function farmerProfileFormData(user) {
@@ -126,20 +130,31 @@ function collectFormErrors(req) {
 }
 
 async function replaceProfileImage(user, req) {
-  let nextImage = user.profileImage || emptyProfileImage();
+    const oldImage =
+        user.profileImage && user.profileImage.key
+            ? user.profileImage.toObject?.() || user.profileImage
+            : null;
 
-  if (req.body.removeProfileImage === '1') {
-    await deleteProfileImage(user.profileImage);
-    nextImage = emptyProfileImage();
-  }
+    let nextImage = user.profileImage || emptyProfileImage();
+    let newImage = null;
+    let imageToDeleteAfterSave = null;
 
-  if (req.file) {
-    const savedImage = await saveProfileImage(req.file);
-    await deleteProfileImage(user.profileImage);
-    nextImage = savedImage;
-  }
+    if (req.body.removeProfileImage === '1') {
+        nextImage = emptyProfileImage();
+        imageToDeleteAfterSave = oldImage;
+    }
 
-  return nextImage;
+    if (req.file) {
+        newImage = await saveProfileImage(req.file, user._id);
+        nextImage = newImage;
+        imageToDeleteAfterSave = oldImage;
+    }
+
+    return {
+        nextImage,
+        newImage,
+        imageToDeleteAfterSave
+    };
 }
 
 function redirectMyProfile(req, res) {
@@ -158,13 +173,15 @@ async function showFarmerProfile(req, res, next) {
   try {
     const farmer = await User.findById(req.session.user.id).lean();
 
-    return res.render('profiles/farmer-show', {
-      title: 'My farmer profile',
-      farmer,
-      isOwner: true,
-      products: [],
-      orderStats: null
-    });
+      return res.render('profiles/farmer-show', {
+          title: 'My farmer profile',
+          farmer,
+          isOwner: true,
+          products: [],
+          orderStats: null,
+          subscriptionActive: isActiveFarmerSubscription(farmer),
+          canViewPaymentDetails: true
+      });
   } catch (error) {
     return next(error);
   }
@@ -223,11 +240,11 @@ async function updateFarmerProfile(req, res, next) {
       }
 
 
-    let nextImage;
+      let imageChange;
 
-    try {
-      nextImage = await replaceProfileImage(farmer, req);
-    } catch (imageError) {
+      try {
+          imageChange = await replaceProfileImage(farmer, req);
+      } catch (imageError) {
       return res.status(422).render('profiles/farmer-edit', {
         title: 'Edit farmer profile',
         farmer,
@@ -238,7 +255,7 @@ async function updateFarmerProfile(req, res, next) {
 
     farmer.name = req.body.name;
       farmer.phone = phone;
-    farmer.profileImage = nextImage;
+      farmer.profileImage = imageChange.nextImage;
     farmer.farmerProfile = {
       farmName: req.body.farmName || '',
       ownerName: req.body.ownerName || '',
@@ -255,7 +272,16 @@ async function updateFarmerProfile(req, res, next) {
       farmDescription: req.body.farmDescription || ''
     };
 
-    await farmer.save();
+      try {
+          await farmer.save();
+      } catch (saveError) {
+          await deleteProfileImage(imageChange.newImage);
+          throw saveError;
+      }
+
+      if (imageChange.imageToDeleteAfterSave) {
+          await deleteProfileImage(imageChange.imageToDeleteAfterSave);
+      }
     await notifyAdminsOfProfileChange(farmer, 'farmer');
     await recordAuditLog(req, {
       action: 'profile.updated',
@@ -347,11 +373,11 @@ async function updateBuyerProfile(req, res, next) {
           });
       }
 
-    let nextImage;
+      let imageChange;
 
-    try {
-      nextImage = await replaceProfileImage(buyer, req);
-    } catch (imageError) {
+      try {
+          imageChange = await replaceProfileImage(buyer, req);
+      } catch (imageError) {
       return res.status(422).render('profiles/buyer-edit', {
         title: 'Edit buyer profile',
         buyer,
@@ -362,7 +388,7 @@ async function updateBuyerProfile(req, res, next) {
 
     buyer.name = req.body.name;
       buyer.phone = phone;
-    buyer.profileImage = nextImage;
+      buyer.profileImage = imageChange.nextImage;
     buyer.buyerProfile = {
       organization: req.body.organization || '',
       contactName: req.body.contactName || '',
@@ -374,7 +400,16 @@ async function updateBuyerProfile(req, res, next) {
       buyingNotes: req.body.buyingNotes || ''
     };
 
-    await buyer.save();
+      try {
+          await buyer.save();
+      } catch (saveError) {
+          await deleteProfileImage(imageChange.newImage);
+          throw saveError;
+      }
+
+      if (imageChange.imageToDeleteAfterSave) {
+          await deleteProfileImage(imageChange.imageToDeleteAfterSave);
+      }
     await notifyAdminsOfProfileChange(buyer, 'buyer');
     await recordAuditLog(req, {
       action: 'profile.updated',
@@ -417,23 +452,37 @@ async function viewFarmerProfile(req, res, next) {
       return res.redirect(redirectToRoleDashboard(req, '/dashboard/buyer'));
     }
 
-    const products = await Product.find({
-      farmer: farmer._id,
-      status: 'available',
-      removedAt: null,
-      quantity: { $gt: 0 }
-    })
-      .sort({ createdAt: -1 })
-      .limit(6)
-      .lean();
+      const subscriptionActive = isActiveFarmerSubscription(farmer);
 
-    return res.render('profiles/farmer-show', {
-      title: farmer.farmerProfile?.farmName || farmer.name,
-      farmer,
-      isOwner: false,
-      products,
-      orderStats: null
-    });
+      const products = subscriptionActive
+          ? await Product.find({
+              farmer: farmer._id,
+              status: 'available',
+              removedAt: null,
+              quantity: { $gt: 0 }
+          })
+              .sort({ createdAt: -1 })
+              .limit(6)
+              .lean()
+          : [];
+
+      const canViewPaymentDetails = Boolean(
+          await OrderRequest.exists({
+              buyer: req.session.user.id,
+              farmer: farmer._id,
+              status: { $in: ['accepted', 'completed'] }
+          })
+      );
+
+      return res.render('profiles/farmer-show', {
+          title: farmer.farmerProfile?.farmName || farmer.name,
+          farmer,
+          isOwner: false,
+          products,
+          orderStats: null,
+          subscriptionActive,
+          canViewPaymentDetails
+      });
   } catch (error) {
     return next(error);
   }

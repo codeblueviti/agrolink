@@ -23,7 +23,18 @@ function sessionActor(req, fallback = {}) {
 function inferCategory(action = '') {
     const prefix = String(action || '').split('.')[0];
 
-    if (['auth', 'document', 'profile', 'product', 'order', 'message', 'report'].includes(prefix)) {
+    if (
+        [
+            'auth',
+            'document',
+            'profile',
+            'product',
+            'order',
+            'message',
+            'report',
+            'subscription'
+        ].includes(prefix)
+    ) {
         return prefix;
     }
 

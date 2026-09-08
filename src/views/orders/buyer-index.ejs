@@ -65,8 +65,8 @@
         <% orders.forEach((order) => { %>
           <article class="order-card">
             <div class="order-card-main">
-              <% if (order.productSnapshot?.imagePath) { %>
-                <img class="order-thumb" src="<%= order.productSnapshot.imagePath %>" alt="Photo of <%= order.productSnapshot.name || 'product' %>">
+              <% if (order.productSnapshot?.imageKey) { %>
+                <img class="order-thumb" src="<%= storageImagePath(order.productSnapshot.imageKey) %>" alt="Photo of <%= order.productSnapshot.name || 'product' %>">
               <% } else { %>
                 <div class="order-thumb order-thumb-placeholder" aria-hidden="true">🌿</div>
               <% } %>
@@ -84,10 +84,23 @@
             </div>
 
             <dl class="product-meta order-meta">
-              <div>
-                <dt>Price at request</dt>
-                <dd><%= formatMoney(order.productSnapshot?.price, order.productSnapshot?.currency || 'FJD') %> / <%= order.unit %><br><small><%= orderVatSummary(order) %></small></dd>
-              </div>
+				<div>
+					<dt>
+						<%= isOrderDiscounted(order) ? 'Discounted price' : 'Price at request' %>
+					</dt>
+					<dd>
+						<%= formatMoney(orderUnitPrice(order), orderCurrency(order)) %> / <%= order.unit %><br>
+							<% if (isOrderDiscounted(order)) { %>
+							<small>
+								Original: <%= formatMoney(orderOriginalUnitPrice(order), orderCurrency(order)) %> / <%= order.unit %>
+							</small>
+							<br>
+								<% } %>
+								<small>
+									<%= orderVatSummary(order) %>
+								</small>
+							</dd>
+				</div>
               <div>
                 <dt>Total price</dt>
                 <dd><strong><%= formatMoney(orderTotalPrice(order), order.productSnapshot?.currency || 'FJD') %></strong></dd>

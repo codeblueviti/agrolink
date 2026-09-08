@@ -1,0 +1,53 @@
+<% if (!order.receiptIssuedAt && (order.status === 'pending' || order.status === 'accepted')) { %>
+  <form class="order-status-form price-adjustment-form" action="/dashboard/farmer/orders/<%= order._id %>/price" method="POST" data-confirm="Update the price for this order? The buyer will be notified.">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+
+    <div class="form-section-divider compact-divider">
+      <p class="eyebrow">Order discount</p>
+      <h3>Reduce order price</h3>
+      <p class="muted-text">
+        This changes the price for this order only. The main product listing price will not change.
+      </p>
+    </div>
+
+    <div class="form-row">
+      <label for="unitPrice-<%= order._id %>">
+        Discounted unit price
+        <input
+          id="unitPrice-<%= order._id %>"
+          name="unitPrice"
+          type="number"
+          min="0.01"
+          max="<%= Number(orderOriginalUnitPrice(order) || orderUnitPrice(order)).toFixed(2) %>"
+          step="0.01"
+          value="<%= Number(orderUnitPrice(order)).toFixed(2) %>"
+          required
+        >
+      </label>
+
+      <label>
+        Original unit price
+        <input
+          type="text"
+          value="<%= formatMoney(orderOriginalUnitPrice(order), orderCurrency(order)) %> / <%= order.unit %>"
+          disabled
+        >
+      </label>
+    </div>
+
+    <label for="priceAdjustmentReason-<%= order._id %>">
+      Discount reason, optional
+      <textarea
+        id="priceAdjustmentReason-<%= order._id %>"
+        name="priceAdjustmentReason"
+        rows="2"
+        maxlength="300"
+        placeholder="Example: Bulk order discount or agreed buyer discount."
+      ><%= order.productSnapshot?.priceAdjustmentReason || '' %></textarea>
+    </label>
+
+    <div class="product-actions order-actions">
+      <button class="btn btn-secondary" type="submit">Update order price</button>
+    </div>
+  </form>
+<% } %>

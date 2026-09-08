@@ -3,8 +3,10 @@ const {
   getOrderReference,
   getReceiptReference,
   getOrderCurrency,
-  getOrderUnitPrice,
-  getOrderSubtotal,
+    getOrderUnitPrice,
+    getOrderOriginalUnitPrice,
+    isOrderDiscounted,
+    getOrderSubtotal,
   getOrderVatMode,
   getOrderVatRate,
   getOrderVatAmount,
@@ -19,6 +21,11 @@ const {
   hasFarmerPaymentDetails,
   getOrderFinancialNote
 } = require('../services/orderPresentationService');
+
+const {
+    getFarmerSubscriptionSummary,
+    isActiveFarmerSubscription
+} = require('../services/subscriptionService');
 
 function formatDate(value) {
   if (!value) return 'Not set';
@@ -113,7 +120,17 @@ function formatStatus(value) {
     order_cancelled_after_receipt: 'Order cancelled after receipt',
     listing_removed: 'Listing removed',
     not_issued: 'Not issued',
-    issued: 'Issued'
+      issued: 'Issued',
+      none: 'None',
+      trialing: 'Trialing',
+      active: 'Active',
+      expired: 'Expired',
+      cancelled: 'Cancelled',
+      farmer_monthly: 'Farmer Monthly',
+      manual: 'Manual',
+      mpaisa: 'M-PAiSA',
+      mycash: 'MyCash',
+      direct_deposit: 'Direct deposit'
   };
 
   return labels[value] || value.charAt(0).toUpperCase() + value.slice(1);
@@ -131,7 +148,9 @@ function attachLocals(req, res, next) {
   res.locals.orderReference = getOrderReference;
   res.locals.receiptReference = getReceiptReference;
   res.locals.orderCurrency = getOrderCurrency;
-  res.locals.orderUnitPrice = getOrderUnitPrice;
+    res.locals.orderUnitPrice = getOrderUnitPrice;
+    res.locals.orderOriginalUnitPrice = getOrderOriginalUnitPrice;
+    res.locals.isOrderDiscounted = isOrderDiscounted;
   res.locals.orderSubtotal = getOrderSubtotal;
   res.locals.orderVatMode = getOrderVatMode;
   res.locals.orderVatRate = getOrderVatRate;
@@ -147,7 +166,9 @@ function attachLocals(req, res, next) {
   res.locals.hasFarmerPaymentDetails = hasFarmerPaymentDetails;
   res.locals.orderFinancialNote = getOrderFinancialNote;
   res.locals.demoMode = config.demo.enabled;
-  res.locals.demoNotice = config.demo.notice;
+    res.locals.demoNotice = config.demo.notice;
+    res.locals.farmerSubscriptionSummary = getFarmerSubscriptionSummary;
+    res.locals.isActiveFarmerSubscription = isActiveFarmerSubscription;
 
   delete req.session.success;
   delete req.session.error;

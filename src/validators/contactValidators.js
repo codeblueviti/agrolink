@@ -14,7 +14,7 @@ const contactFarmerRules = [
     .isEmail()
     .withMessage('Enter a valid reply email address.')
     .bail()
-    .normalizeEmail(),
+    .customSanitizer((value) => String(value || '').trim().toLowerCase()),
   body('buyerPhone')
     .optional({ checkFalsy: true })
     .trim()

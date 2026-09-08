@@ -163,6 +163,17 @@ async function startServer() {
                             event: 'server.closed'
                         }
                     );
+                    if (app?.locals?.sessionStore?.close) {
+                        await app.locals.sessionStore.close();
+
+                        logger.info(
+                            'Session store closed.',
+                            {
+                                event: 'session_store.closed'
+                            }
+                        );
+                    }
+
                     connectDB.expectDatabaseDisconnect?.();
                     await mongoose.disconnect();
 

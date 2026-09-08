@@ -1,5 +1,7 @@
-<% if (product.image && product.image.path) { %>
-  <img class="product-photo" src="<%= product.image.path %>" alt="Photo of <%= product.name || 'product' %>">
+<% const productImageSrc = product?.image?.key ? storageImagePath(product.image.key) : ''; %>
+
+<% if (productImageSrc) { %>
+  <img class="product-photo" src="<%= productImageSrc %>" alt="Photo of <%= product.name || 'product' %>">
 <% } else { %>
   <div class="product-photo product-photo-placeholder" aria-hidden="true">🌿</div>
 <% } %>

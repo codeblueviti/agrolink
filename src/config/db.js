@@ -94,8 +94,8 @@ async function connectDB() {
     await mongoose.connect(
         config.mongoUri,
         {
-            autoIndex:
-                !config.isProduction
+            dbName: config.mongoDatabaseName,
+            autoIndex: !config.isProduction
         }
     );
 

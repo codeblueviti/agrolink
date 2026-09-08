@@ -151,8 +151,8 @@ Write-JsonLine -Level 'info' -Message 'Starting AgroLink local backup.' -Details
     event = 'backup.started'
     backup = $backupName
 }
-
-& mongodump --uri $mongoUri --archive=$dbArchive --gzip
+$mongoDatabaseName = $env:MONGODB_DB_NAME
+& mongodump --uri $mongoUri --db $mongoDatabaseName --archive=$dbArchive --gzip --numParallelCollections=1
 
 if ($LASTEXITCODE -ne 0) {
     throw "mongodump failed with exit code $LASTEXITCODE."

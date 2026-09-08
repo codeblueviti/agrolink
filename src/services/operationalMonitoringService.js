@@ -201,13 +201,22 @@ function recordNotificationOutboxPermanentFailure(metadata = {}) {
   );
 }
 
-function trackedStorageDirectories() {
-  return [
-    'public/uploads/products',
-    'public/uploads/profiles',
-    'storage/user-documents',
-    'storage/report-evidence'
-  ];
+function legacyUploadDirectories() {
+    /*
+     * AgroLink now stores uploads in IDrive e2.
+     *
+     * These folders are no longer the main upload storage.
+     * They are kept only as legacy/local regression detectors.
+     *
+     * If files appear here, it likely means some code path is still saving
+     * uploads to local disk instead of IDrive e2 object storage.
+     */
+    return [
+        'public/uploads/products',
+        'public/uploads/profiles',
+        'storage/user-documents',
+        'storage/report-evidence'
+    ];
 }
 
 async function directorySizeBytes(directoryPath) {
@@ -242,80 +251,73 @@ async function directorySizeBytes(directoryPath) {
 }
 
 async function checkStorageUsage() {
-  const directories = trackedStorageDirectories();
-  const usageByDirectory = {};
-  let storageBytes = 0;
+    const directories = legacyUploadDirectories();
+    const usageByDirectory = {};
+    let storageBytes = 0;
 
-  for (const relativePath of directories) {
-    const bytes = await directorySizeBytes(
-      path.join(projectRoot, relativePath)
-    );
+    for (const relativePath of directories) {
+        const bytes = await directorySizeBytes(
+            path.join(projectRoot, relativePath)
+        );
 
-    usageByDirectory[relativePath] = bytes;
-    storageBytes += bytes;
-  }
+        usageByDirectory[relativePath] = bytes;
+        storageBytes += bytes;
+    }
 
-  const growthBytes =
-    previousStorageBytes === null
-      ? 0
-      : Math.max(0, storageBytes - previousStorageBytes);
+    const growthBytes =
+        previousStorageBytes === null
+            ? 0
+            : Math.max(0, storageBytes - previousStorageBytes);
 
-  logger.info('Application storage usage measured.', {
-    event: 'storage.usage.measured',
-    storageBytes,
-    storageMb: Number(
-      (storageBytes / BYTES_PER_MB).toFixed(2)
-    ),
-    growthBytes,
-    usageByDirectory
-  });
-
-  const settings = monitoringConfig();
-  const warningBytes = positiveNumber(
-    settings.storageWarningMb,
-    1024
-  ) * BYTES_PER_MB;
-
-  const growthWarningBytes = positiveNumber(
-    settings.storageGrowthWarningMb,
-    100
-  ) * BYTES_PER_MB;
-
-  if (storageBytes >= warningBytes) {
-    triggerOperationalAlert(
-      'storage.capacity.warning',
-      'Application storage usage exceeded the warning threshold.',
-      {
+    logger.info('Legacy local upload storage checked.', {
+        event: 'legacy_upload_storage.checked',
         storageBytes,
-        warningBytes,
+        storageMb: Number(
+            (storageBytes / BYTES_PER_MB).toFixed(2)
+        ),
+        growthBytes,
         usageByDirectory
-      }
-    );
-  }
+    });
 
-  if (
-    previousStorageBytes !== null &&
-    growthBytes >= growthWarningBytes
-  ) {
-    triggerOperationalAlert(
-      'storage.growth.warning',
-      'Application storage growth exceeded the warning threshold.',
-      {
+    /*
+     * AgroLink now stores uploads in IDrive e2.
+     * These local folders should normally stay empty except for .gitkeep files.
+     * If files appear here, it probably means a route/service is accidentally
+     * writing uploads to local disk instead of object storage.
+     */
+    if (storageBytes > 0) {
+        triggerOperationalAlert(
+            'legacy_upload_storage.not_empty',
+            'Legacy local upload folders contain files. Uploads may be bypassing IDrive e2.',
+            {
+                storageBytes,
+                usageByDirectory
+            }
+        );
+    }
+
+    if (
+        previousStorageBytes !== null &&
+        growthBytes > 0
+    ) {
+        triggerOperationalAlert(
+            'legacy_upload_storage.growth',
+            'Legacy local upload folders grew since the last check.',
+            {
+                storageBytes,
+                growthBytes,
+                usageByDirectory
+            }
+        );
+    }
+
+    previousStorageBytes = storageBytes;
+
+    return {
         storageBytes,
         growthBytes,
-        growthWarningBytes,
         usageByDirectory
-      }
-    );
-  }
-
-  previousStorageBytes = storageBytes;
-
-  return {
-    storageBytes,
-    growthBytes,
-    usageByDirectory
-  };
+    };
 }
 
 async function runStorageCheckSafely() {

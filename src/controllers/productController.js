@@ -8,17 +8,31 @@ const {
   VAT_MODES
 } = require('../models/Product');
 const User = require('../models/User');
-const { MAX_PRODUCTS_PER_FARMER } = require('../config/productLimits');
+
 const { saveProductImage, deleteProductImage } = require('../services/productImageService');
 const { recordAuditLog } = require('../services/auditService');
 const StockMovement = require('../models/StockMovement');
 const { recordStockMovement } = require('../services/stockMovementService');
+const {
+    ProductLimitError,
+    SubscriptionRequiredError,
+    reserveProductSlot,
+    releaseProductSlot
+} = require('../services/productQuotaService');
+
+const {
+    isActiveFarmerSubscription,
+    getFarmerProductLimit,
+    getFarmerSubscriptionSummary,
+    getEligibleFarmerIdsForMarketplace
+} = require('../services/subscriptionService');
 
 const ACTIVE_FARMER_PRODUCT_QUERY = { status: { $ne: 'removed' } };
 const TRANSACTION_OPTIONS = {
     readPreference: 'primary',
     writeConcern: { w: 'majority' }
 };
+
 
 function escapeRegex(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -32,13 +46,26 @@ function farmerActiveProductFilter(farmerId) {
 }
 
 function productFormOptions(extra = {}) {
-  return {
-    categories: PRODUCT_CATEGORIES,
-    units: PRODUCT_UNITS,
-    statuses: MANAGEABLE_PRODUCT_STATUSES,
-    maxProductsPerFarmer: MAX_PRODUCTS_PER_FARMER,
-    ...extra
-  };
+    return {
+        categories: PRODUCT_CATEGORIES,
+        units: PRODUCT_UNITS,
+        statuses: MANAGEABLE_PRODUCT_STATUSES,
+        maxProductsPerFarmer: Number(extra.maxProductsPerFarmer || 0),
+        subscriptionSummary: extra.subscriptionSummary || null,
+        subscriptionActive: Boolean(extra.subscriptionActive),
+        ...extra
+    };
+}
+
+async function getFarmerSubscriptionContext(farmerId) {
+    const farmer = await User.findById(farmerId).lean();
+
+    return {
+        farmer,
+        subscriptionSummary: getFarmerSubscriptionSummary(farmer),
+        subscriptionActive: isActiveFarmerSubscription(farmer),
+        productLimit: getFarmerProductLimit(farmer)
+    };
 }
 
 function normalizeProductStatus(status) {
@@ -93,13 +120,14 @@ function collectFormErrors(req) {
 }
 
 function emptyImage() {
-  return {
-    filename: '',
-    path: '',
-    mimetype: '',
-    size: 0,
-    originalName: ''
-  };
+    return {
+        key: '',
+        bucket: '',
+        mimetype: '',
+        size: 0,
+        originalName: '',
+        uploadedAt: null
+    };
 }
 
 function normalizeBuyerFilters(query) {
@@ -235,61 +263,82 @@ async function findOwnedActiveProduct(
 }
 
 async function farmerProducts(req, res, next) {
-  try {
-    const products = await Product.find(farmerActiveProductFilter(req.session.user.id))
-      .sort({ createdAt: -1 })
-      .lean();
+    try {
+        const { subscriptionSummary, subscriptionActive, productLimit } =
+            await getFarmerSubscriptionContext(req.session.user.id);
 
-    return res.render('products/farmer-index', {
-      title: 'My produce listings',
-      products,
-      productCount: products.length,
-      maxProductsPerFarmer: MAX_PRODUCTS_PER_FARMER
-    });
-  } catch (error) {
-    return next(error);
-  }
+        const products = await Product.find(farmerActiveProductFilter(req.session.user.id))
+            .sort({ createdAt: -1 })
+            .lean();
+
+        return res.render('products/farmer-index', {
+            title: 'My produce listings',
+            products,
+            productCount: products.length,
+            maxProductsPerFarmer: productLimit,
+            subscriptionSummary,
+            subscriptionActive
+        });
+    } catch (error) {
+        return next(error);
+    }
 }
 
 async function newProduct(req, res, next) {
-  try {
-    const productCount = await countFarmerActiveProducts(req.session.user.id);
+    try {
+        const { subscriptionSummary, subscriptionActive, productLimit } =
+            await getFarmerSubscriptionContext(req.session.user.id);
 
-    if (productCount >= MAX_PRODUCTS_PER_FARMER) {
-      req.session.error = `You can keep up to ${MAX_PRODUCTS_PER_FARMER} active product listings. Remove an old listing before adding another.`;
-      return res.redirect('/dashboard/farmer/products');
+        if (!subscriptionActive) {
+            req.session.error = 'Renew your farmer subscription before adding produce listings.';
+            return res.redirect('/dashboard/farmer/products');
+        }
+
+        const productCount = await countFarmerActiveProducts(req.session.user.id);
+
+        if (productCount >= productLimit) {
+            req.session.error = `You can keep up to ${productLimit} active product listings on your farmer subscription.`;
+            return res.redirect('/dashboard/farmer/products');
+        }
+
+        return res.render('products/form', {
+            title: 'Add produce listing',
+            mode: 'create',
+            formAction: '/dashboard/farmer/products',
+            product: normalizeProductForm({}),
+            errors: [],
+            ...productFormOptions({
+                productCount,
+                maxProductsPerFarmer: productLimit,
+                subscriptionSummary,
+                subscriptionActive
+            })
+        });
+    } catch (error) {
+        return next(error);
     }
-
-    return res.render('products/form', {
-      title: 'Add produce listing',
-      mode: 'create',
-      formAction: '/dashboard/farmer/products',
-      product: normalizeProductForm({}),
-      errors: [],
-      ...productFormOptions({ productCount })
-    });
-  } catch (error) {
-    return next(error);
-  }
 }
 
 async function createProduct(req, res, next) {
     try {
         const product = normalizeProductForm(req.body);
 
-        const productCount =
-            await countFarmerActiveProducts(
-                req.session.user.id
-            );
+        const { subscriptionSummary, subscriptionActive, productLimit } =
+            await getFarmerSubscriptionContext(req.session.user.id);
+
+        const productCount = await countFarmerActiveProducts(req.session.user.id);
 
         const errors = collectFormErrors(req);
 
-        if (productCount >= MAX_PRODUCTS_PER_FARMER) {
+        if (!subscriptionActive) {
             errors.push({
-                msg:
-                    `You can keep up to ${MAX_PRODUCTS_PER_FARMER} ` +
-                    'active product listings. Remove an old listing ' +
-                    'before adding another.'
+                msg: 'Renew your farmer subscription before adding produce listings.'
+            });
+        }
+
+        if (productCount >= productLimit) {
+            errors.push({
+                msg: `You can keep up to ${productLimit} active product listings on your farmer subscription.`
             });
         }
 
@@ -300,14 +349,22 @@ async function createProduct(req, res, next) {
                 formAction: '/dashboard/farmer/products',
                 product,
                 errors,
-                ...productFormOptions({ productCount })
+                ...productFormOptions({
+                    productCount,
+                    maxProductsPerFarmer: productLimit,
+                    subscriptionSummary,
+                    subscriptionActive
+                })
             });
         }
 
         let savedImage = null;
 
         try {
-            savedImage = await saveProductImage(req.file);
+            savedImage = await saveProductImage(
+                req.file,
+                req.session.user.id
+            );
         } catch (imageError) {
             return res.status(422).render('products/form', {
                 title: 'Add produce listing',
@@ -315,7 +372,12 @@ async function createProduct(req, res, next) {
                 formAction: '/dashboard/farmer/products',
                 product,
                 errors: [{ msg: imageError.message }],
-                ...productFormOptions({ productCount })
+                ...productFormOptions({
+                    productCount,
+                    maxProductsPerFarmer: productLimit,
+                    subscriptionSummary,
+                    subscriptionActive
+                })
             });
         }
 
@@ -324,6 +386,8 @@ async function createProduct(req, res, next) {
         try {
             await mongoose.connection.transaction(
                 async (session) => {
+                    await reserveProductSlot(req.session.user.id, session);
+
                     const [newProduct] = await Product.create(
                         [
                             {
@@ -356,9 +420,28 @@ async function createProduct(req, res, next) {
                 TRANSACTION_OPTIONS
             );
         } catch (dbError) {
-            // The image file is outside MongoDB and cannot be rolled
-            // back automatically. Remove it if the DB transaction fails.
             await deleteProductImage(savedImage);
+
+            if (
+                dbError instanceof ProductLimitError ||
+                dbError instanceof SubscriptionRequiredError ||
+                dbError.name === 'ProductLimitError' ||
+                dbError.name === 'SubscriptionRequiredError'
+            ) {
+                return res.status(422).render('products/form', {
+                    title: 'Add produce listing',
+                    mode: 'create',
+                    formAction: '/dashboard/farmer/products',
+                    product,
+                    errors: [{ msg: dbError.message }],
+                    ...productFormOptions({
+                        productCount,
+                        maxProductsPerFarmer: productLimit,
+                        subscriptionSummary,
+                        subscriptionActive
+                    })
+                });
+            }
 
             throw dbError;
         }
@@ -376,8 +459,7 @@ async function createProduct(req, res, next) {
             }
         });
 
-        req.session.success =
-            'Produce listing created successfully.';
+        req.session.success = 'Produce listing created successfully.';
 
         return res.redirect('/dashboard/farmer/products');
     } catch (error) {
@@ -386,26 +468,34 @@ async function createProduct(req, res, next) {
 }
 
 async function editProduct(req, res, next) {
-  try {
-    const product = await findOwnedActiveProduct(req.params.id, req.session.user.id);
+    try {
+        const product = await findOwnedActiveProduct(req.params.id, req.session.user.id);
 
-    if (!product) {
-      return res.status(404).render('errors/404', { title: 'Listing not found' });
+        if (!product) {
+            return res.status(404).render('errors/404', { title: 'Listing not found' });
+        }
+
+        const { subscriptionSummary, subscriptionActive, productLimit } =
+            await getFarmerSubscriptionContext(req.session.user.id);
+
+        const productCount = await countFarmerActiveProducts(req.session.user.id);
+
+        return res.render('products/form', {
+            title: 'Edit produce listing',
+            mode: 'edit',
+            formAction: `/dashboard/farmer/products/${product._id}`,
+            product,
+            errors: [],
+            ...productFormOptions({
+                productCount,
+                maxProductsPerFarmer: productLimit,
+                subscriptionSummary,
+                subscriptionActive
+            })
+        });
+    } catch (error) {
+        return next(error);
     }
-
-    const productCount = await countFarmerActiveProducts(req.session.user.id);
-
-    return res.render('products/form', {
-      title: 'Edit produce listing',
-      mode: 'edit',
-      formAction: `/dashboard/farmer/products/${product._id}`,
-      product,
-      errors: [],
-      ...productFormOptions({ productCount })
-    });
-  } catch (error) {
-    return next(error);
-  }
 }
 
 async function updateProduct(req, res, next) {
@@ -434,6 +524,17 @@ async function updateProduct(req, res, next) {
 
         const errors = collectFormErrors(req);
 
+        const { subscriptionSummary, subscriptionActive, productLimit } =
+            await getFarmerSubscriptionContext(req.session.user.id);
+
+        const requestedStatus = normalizeProductStatus(req.body.status);
+
+        if (requestedStatus === 'available' && !subscriptionActive) {
+            errors.push({
+                msg: 'Renew your farmer subscription before marking produce available.'
+            });
+        }
+
         if (errors.length) {
             return res.status(422).render('products/form', {
                 title: 'Edit produce listing',
@@ -442,7 +543,12 @@ async function updateProduct(req, res, next) {
                     `/dashboard/farmer/products/${initialProduct._id}`,
                 product: formData,
                 errors,
-                ...productFormOptions({ productCount })
+                ...productFormOptions({
+                    productCount,
+                    maxProductsPerFarmer: productLimit,
+                    subscriptionSummary,
+                    subscriptionActive
+                })
             });
         }
 
@@ -450,8 +556,10 @@ async function updateProduct(req, res, next) {
 
         if (req.file) {
             try {
-                replacementImage =
-                    await saveProductImage(req.file);
+                replacementImage = await saveProductImage(
+                    req.file,
+                    req.session.user.id
+                );
             } catch (imageError) {
                 return res.status(422).render('products/form', {
                     title: 'Edit produce listing',
@@ -460,7 +568,12 @@ async function updateProduct(req, res, next) {
                         `/dashboard/farmer/products/${initialProduct._id}`,
                     product: formData,
                     errors: [{ msg: imageError.message }],
-                    ...productFormOptions({ productCount })
+                    ...productFormOptions({
+                        productCount,
+                        maxProductsPerFarmer: productLimit,
+                        subscriptionSummary,
+                        subscriptionActive
+                    })
                 });
             }
         }
@@ -484,7 +597,7 @@ async function updateProduct(req, res, next) {
 
                     oldImage =
                         currentProduct.image &&
-                            currentProduct.image.filename
+                            currentProduct.image.key
                             ? currentProduct.image.toObject?.() ||
                             currentProduct.image
                             : null;
@@ -590,10 +703,20 @@ async function updateProductAvailability(req, res, next) {
 
     const nextStatus = normalizeProductStatus(req.body.status);
 
-    if (nextStatus === 'available' && Number(product.quantity) <= 0) {
-      req.session.error = 'Add quantity greater than 0 before marking this product available.';
-      return res.redirect('/dashboard/farmer/products');
-    }
+      if (nextStatus === 'available') {
+          const { subscriptionActive } =
+              await getFarmerSubscriptionContext(req.session.user.id);
+
+          if (!subscriptionActive) {
+              req.session.error = 'Renew your farmer subscription before marking produce available.';
+              return res.redirect('/dashboard/farmer/products');
+          }
+
+          if (Number(product.quantity) <= 0) {
+              req.session.error = 'Add quantity greater than 0 before marking this product available.';
+              return res.redirect('/dashboard/farmer/products');
+          }
+      }
 
     product.status = nextStatus;
     product.removedAt = null;
@@ -639,6 +762,7 @@ async function removeProduct(req, res, next) {
                 currentProduct.removedAt = new Date();
 
                 await currentProduct.save({ session });
+                await releaseProductSlot(req.session.user.id, session);
 
                 await recordStockMovement(
                     {
@@ -694,34 +818,59 @@ async function removeProduct(req, res, next) {
 
 
 async function buyerMarketplace(req, res, next) {
-  try {
-    const result = validationResult(req);
-    const filters = normalizeBuyerFilters(req.query);
-    let query = { status: 'available', removedAt: null, quantity: { $gt: 0 } };
+    try {
+        const result = validationResult(req);
+        const filters = normalizeBuyerFilters(req.query);
+        const eligibleFarmerIds = await getEligibleFarmerIdsForMarketplace();
 
-    if (result.isEmpty()) {
-      query = await buildBuyerMarketplaceQuery(filters);
+        let query = {
+            status: 'available',
+            removedAt: null,
+            quantity: { $gt: 0 }
+        };
+
+        if (result.isEmpty()) {
+            query = await buildBuyerMarketplaceQuery(filters);
+        }
+
+        if (!eligibleFarmerIds.length) {
+            query._id = null;
+        } else if (query.farmer && query.farmer.$in) {
+            const eligibleFarmerIdSet = new Set(
+                eligibleFarmerIds.map((id) => String(id))
+            );
+
+            query.farmer = {
+                $in: query.farmer.$in.filter((id) =>
+                    eligibleFarmerIdSet.has(String(id))
+                )
+            };
+        } else {
+            query.farmer = { $in: eligibleFarmerIds };
+        }
+
+        const products = (await Product.find(query)
+            .populate('farmer', 'name email role accountStatus farmerProfile profileImage farmerSubscription')
+            .sort(buildMarketplaceSort(filters.sort))
+            .limit(80)
+            .lean())
+            .filter((product) =>
+                product.farmer &&
+                (product.farmer.accountStatus || 'active') === 'active'
+            );
+
+        return res.render('products/buyer-marketplace', {
+            title: 'Browse produce',
+            products,
+            filters,
+            categories: PRODUCT_CATEGORIES,
+            vatModes: VAT_MODES,
+            sortOptions: getSortOptions(),
+            errors: result.array()
+        });
+    } catch (error) {
+        return next(error);
     }
-
-    const products = (await Product.find(query)
-      .populate('farmer', 'name email accountStatus farmerProfile profileImage')
-      .sort(buildMarketplaceSort(filters.sort))
-      .limit(80)
-      .lean())
-      .filter((product) => product.farmer && (product.farmer.accountStatus || 'active') === 'active');
-
-    return res.render('products/buyer-marketplace', {
-      title: 'Browse produce',
-      products,
-      filters,
-      categories: PRODUCT_CATEGORIES,
-      vatModes: VAT_MODES,
-      sortOptions: getSortOptions(),
-      errors: result.array()
-    });
-  } catch (error) {
-    return next(error);
-  }
 }
 
 async function buyerProductDetail(req, res, next) {
@@ -736,10 +885,15 @@ async function buyerProductDetail(req, res, next) {
       { $inc: { 'analytics.viewCount': 1 } },
       { new: true, runValidators: true }
     )
-      .populate('farmer', 'name email accountStatus farmerProfile profileImage')
+        .populate('farmer', 'name email role accountStatus farmerProfile profileImage farmerSubscription')
       .lean();
 
-    if (!product || !product.farmer || (product.farmer.accountStatus || 'active') !== 'active') {
+      if (
+          !product ||
+          !product.farmer ||
+          (product.farmer.accountStatus || 'active') !== 'active' ||
+          !isActiveFarmerSubscription(product.farmer)
+      ) {
       req.session.error = 'Product listing not found or no longer available.';
       return res.redirect('/dashboard/buyer/marketplace');
     }

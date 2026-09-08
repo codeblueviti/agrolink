@@ -6,15 +6,13 @@ const User = require('../models/User');
 const { Product } = require('../models/Product');
 const { OrderRequest } = require('../models/OrderRequest');
 const Message = require('../models/Message');
-const fs = require('fs/promises');
+
 const {
     saveReportEvidence,
-    deleteReportEvidence,
-    resolveReportEvidencePath,
-    isReportEvidencePathSafe
-} = require(
-    '../services/reportEvidenceService'
-);
+    deleteReportEvidence
+} = require('../services/reportEvidenceService');
+
+const { getSignedReadUrl } = require('../services/storageService');
 
 const {
     createNotification,
@@ -30,6 +28,9 @@ const TRANSACTION_OPTIONS = {
 const {
     recordStockMovement
 } = require('../services/stockMovementService');
+const {
+    releaseProductSlot
+} = require('../services/productQuotaService');
 const {
     logger
 } = require('../services/loggerService');
@@ -684,6 +685,7 @@ async function updateAdminReport(req, res, next) {
                             `/dashboard/admin/reports/${report._id}`
                         );
                     }
+                    await releaseProductSlot(removedProduct.farmer, session);
 
                     await recordStockMovement(
                         {
@@ -803,9 +805,9 @@ async function updateAdminReport(req, res, next) {
 }
 
 function evidenceDownloadName(evidence) {
-  return String(evidence.originalName || evidence.filename || 'report-evidence')
-    .replace(/["\r\n]/g, '')
-    .trim() || 'report-evidence';
+    return String(evidence.originalName || 'report-evidence')
+        .replace(/["\r\n]/g, '')
+        .trim() || 'report-evidence';
 }
 
 
@@ -838,9 +840,7 @@ async function sendReportEvidence(
             query.reporter = req.session.user.id;
         }
 
-        const report = await Report.findOne(
-            query
-        ).lean();
+        const report = await Report.findOne(query).lean();
 
         const evidence =
             report?.evidence?.find(
@@ -849,62 +849,13 @@ async function sendReportEvidence(
                     String(req.params.evidenceId)
             );
 
-        const absolutePath =
-            resolveReportEvidencePath(evidence);
-
-        if (!report || !absolutePath) {
+        if (!report || !evidence?.key) {
             req.session.error = 'Evidence not found.';
 
             return res.redirect(
                 req.session.user.role === 'admin'
                     ? '/dashboard/admin/reports'
                     : '/dashboard/reports'
-            );
-        }
-
-        if (
-            !isReportEvidencePathSafe(absolutePath)
-        ) {
-            await recordAuditLog(req, {
-                action: 'report.evidence_blocked',
-                targetType: 'Report',
-                target: report._id,
-                targetLabel:
-                    report.targetSnapshot?.title ||
-                    'Report evidence',
-                category: 'security',
-                severity: 'critical',
-                message:
-                    'Blocked unsafe report evidence path access.',
-                metadata: {
-                    evidenceId: req.params.evidenceId,
-                    storageKey:
-                        evidence.storageKey ||
-                        evidence.filename ||
-                        ''
-                }
-            });
-
-            req.session.error =
-                'Evidence access was blocked for security reasons.';
-
-            return res.redirect(
-                req.session.user.role === 'admin'
-                    ? `/dashboard/admin/reports/${report._id}`
-                    : `/dashboard/reports/${report._id}`
-            );
-        }
-
-        try {
-            await fs.access(absolutePath);
-        } catch (fileError) {
-            req.session.error =
-                'The evidence file could not be found.';
-
-            return res.redirect(
-                req.session.user.role === 'admin'
-                    ? `/dashboard/admin/reports/${report._id}`
-                    : `/dashboard/reports/${report._id}`
             );
         }
 
@@ -927,34 +878,25 @@ async function sendReportEvidence(
                 }.`,
             metadata: {
                 evidenceId: req.params.evidenceId,
-                filename: evidence.filename
+                key: evidence.key
             }
         });
 
-        res.setHeader(
-            'Content-Type',
-            evidence.mimetype ||
-            'application/octet-stream'
+        const signedUrl = await getSignedReadUrl(
+            evidence.key,
+            300,
+            {
+                contentType:
+                    evidence.mimetype ||
+                    'application/octet-stream',
+                contentDisposition:
+                    `${disposition}; filename="${evidenceDownloadName(
+                        evidence
+                    )}"`
+            }
         );
 
-        res.setHeader(
-            'Content-Disposition',
-            `${disposition}; filename="${evidenceDownloadName(
-                evidence
-            )}"`
-        );
-
-        res.setHeader(
-            'X-Content-Type-Options',
-            'nosniff'
-        );
-
-        res.setHeader(
-            'Cache-Control',
-            'private, no-store, max-age=0'
-        );
-
-        return res.sendFile(absolutePath);
+        return res.redirect(signedUrl);
     } catch (error) {
         return next(error);
     }

@@ -41,6 +41,24 @@ function getOrderUnitPrice(order) {
   return Number.isFinite(number) ? number : 0;
 }
 
+function getOrderOriginalUnitPrice(order) {
+    const original = Number(order?.productSnapshot?.originalPrice || 0);
+    const current = getOrderUnitPrice(order);
+
+    if (Number.isFinite(original) && original > 0) {
+        return original;
+    }
+
+    return current;
+}
+
+function isOrderDiscounted(order) {
+    const original = getOrderOriginalUnitPrice(order);
+    const current = getOrderUnitPrice(order);
+
+    return original > 0 && current >= 0 && current < original;
+}
+
 function getOrderQuantity(order) {
   const number = Number(order?.requestedQuantity || 0);
   return Number.isFinite(number) ? number : 0;
@@ -232,5 +250,7 @@ module.exports = {
   getFarmerPaymentDetails,
   hasFarmerPaymentDetails,
   getOrderFinancialNote,
-  calculateOrderTotals
+    calculateOrderTotals,
+    getOrderOriginalUnitPrice,
+    isOrderDiscounted
 };

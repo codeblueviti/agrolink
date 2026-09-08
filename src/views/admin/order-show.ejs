@@ -36,12 +36,20 @@
       <dl class="product-meta order-meta">
         <div><dt>Created</dt><dd><%= formatDateTime(order.createdAt) %></dd></div>
         <div><dt>Quantity</dt><dd><%= order.requestedQuantity %> <%= order.unit %></dd></div>
-        <div><dt>Unit price</dt><dd><%= formatMoney(orderUnitPrice(order), orderCurrency(order)) %> / <%= order.unit %></dd></div>
-        <div><dt>Subtotal excl. VAT</dt><dd><%= formatMoney(orderSubtotal(order), orderCurrency(order)) %></dd></div>
+        <div>
+  <dt><%= isOrderDiscounted(order) ? 'Discounted unit price' : 'Unit price' %></dt>
+  <dd>
+    <%= formatMoney(orderUnitPrice(order), orderCurrency(order)) %> / <%= order.unit %>
+    <% if (isOrderDiscounted(order)) { %>
+      <br><small>Original: <%= formatMoney(orderOriginalUnitPrice(order), orderCurrency(order)) %> / <%= order.unit %></small>
+    <% } %>
+  </dd>
+</div>
+<div><dt>Subtotal excl. VAT</dt><dd><%= formatMoney(orderSubtotal(order), orderCurrency(order)) %></dd></div>
         <div><dt>VAT</dt><dd><%= formatMoney(orderVatAmount(order), orderCurrency(order)) %> · <%= orderVatSummary(order) %></dd></div>
         <div><dt>Total price</dt><dd><strong><%= formatMoney(orderTotalPrice(order), orderCurrency(order)) %></strong></dd></div>
         <div><dt>Payment status</dt><dd><%= formatStatus(order.paymentStatus || 'unpaid') %></dd></div>
-        <div><dt>Payment method</dt><dd><%= paymentMethodLabel(order.paymentMethod) || 'Not recorded' %></dd></div>
+       <div><dt>Payment method</dt><dd><%= paymentMethodLabel(order.paymentMethod || order.buyerPaymentMethod) || 'Not recorded' %></dd></div>
       </dl>
 
       <div class="detail-grid-two">
@@ -67,15 +75,36 @@
         </section>
       </div>
 
-      <h3>Payment details shown to buyer</h3>
-      <dl class="product-meta order-meta">
-        <div><dt>Bank name</dt><dd><%= order.farmerPaymentSnapshot?.bankName || order.farmer?.farmerProfile?.bankName || 'Not recorded' %></dd></div>
-        <div><dt>Bank account</dt><dd><%= order.farmerPaymentSnapshot?.bankAccountNumber || order.farmer?.farmerProfile?.bankAccountNumber || 'Not recorded' %></dd></div>
-        <div><dt>M-PAiSA</dt><dd><%= order.farmerPaymentSnapshot?.mpaisaNumber || order.farmer?.farmerProfile?.mpaisaNumber || 'Not recorded' %></dd></div>
-        <div><dt>MyCash</dt><dd><%= order.farmerPaymentSnapshot?.mycashNumber || order.farmer?.farmerProfile?.mycashNumber || 'Not recorded' %></dd></div>
-        <div><dt>Amount paid</dt><dd><%= order.amountPaid ? formatMoney(order.amountPaid, orderCurrency(order)) : 'Not recorded' %></dd></div>
-        <div><dt>Payment reference</dt><dd><%= order.paymentReference || 'Not recorded' %></dd></div>
-      </dl>
+    <h3>Payment details shown to buyer</h3>
+<dl class="product-meta order-meta">
+  <div><dt>Bank name</dt><dd><%= order.farmerPaymentSnapshot?.bankName || order.farmer?.farmerProfile?.bankName || 'Not recorded' %></dd></div>
+  <div><dt>Bank account</dt><dd><%= order.farmerPaymentSnapshot?.bankAccountNumber || order.farmer?.farmerProfile?.bankAccountNumber || 'Not recorded' %></dd></div>
+  <div><dt>M-PAiSA</dt><dd><%= order.farmerPaymentSnapshot?.mpaisaNumber || order.farmer?.farmerProfile?.mpaisaNumber || 'Not recorded' %></dd></div>
+  <div><dt>MyCash</dt><dd><%= order.farmerPaymentSnapshot?.mycashNumber || order.farmer?.farmerProfile?.mycashNumber || 'Not recorded' %></dd></div>
+  <div>
+  <dt>Buyer payment method</dt>
+  <dd><%= paymentMethodLabel(order.buyerPaymentMethod) || 'Not submitted' %></dd>
+</div>
+
+<div>
+  <dt>Buyer payment reference</dt>
+  <dd>
+    <%= order.buyerPaymentReference || 'Not submitted' %>
+
+    <% if (order.buyerPaymentSubmittedAt) { %>
+      <br>
+      <small>Submitted <%= formatDateTime(order.buyerPaymentSubmittedAt) %></small>
+    <% } %>
+
+    <% if (order.buyerPaymentNote) { %>
+      <br>
+      <small><%= order.buyerPaymentNote %></small>
+    <% } %>
+  </dd>
+</div>
+  <div><dt>Amount paid</dt><dd><%= order.amountPaid ? formatMoney(order.amountPaid, orderCurrency(order)) : 'Not recorded' %></dd></div>
+ <div><dt>Payment reference</dt><dd><%= order.paymentReference || order.buyerPaymentReference || 'Not recorded' %></dd></div>
+</dl>
 
       <% if (order.fulfillment && order.fulfillment.status && order.fulfillment.status !== 'not_scheduled') { %>
         <h3>Pickup / delivery schedule</h3>

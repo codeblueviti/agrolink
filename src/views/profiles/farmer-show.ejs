@@ -1,3 +1,5 @@
+<% const profileSubscriptionActive = typeof subscriptionActive !== 'undefined' ? subscriptionActive : true; %>
+<% const profileCanViewPaymentDetails = typeof canViewPaymentDetails !== 'undefined' ? canViewPaymentDetails : Boolean(isOwner); %>
 <section class="dashboard-section">
   <div class="container">
     <div class="profile-hero-card">
@@ -20,11 +22,11 @@
         <% if (isOwner) { %>
           <a class="btn btn-primary" href="/dashboard/farmer/profile/edit">Edit profile</a>
           <a class="btn btn-secondary" href="/dashboard/farmer">Back to dashboard</a>
-        <% } else { %>
-          <a class="btn btn-primary" href="/dashboard/buyer/marketplace">Browse marketplace</a>
-          <a class="btn btn-secondary" href="/dashboard/buyer">Back to dashboard</a>
-          <a class="btn btn-secondary" href="/dashboard/reports/new?targetType=user&targetId=<%= farmer._id %>">Report farmer</a>
-        <% } %>
+			<% } else { %>
+			<a class="btn btn-primary" href="/dashboard/buyer/marketplace">Browse marketplace</a>
+			<a class="btn btn-secondary" href="/dashboard/buyer">Back to dashboard</a>
+			<a class="btn btn-secondary" href="/dashboard/reports/new?targetType=user&targetId=<%= farmer._id %>">Report farmer</a>
+			<% } %>
       </div>
     </div>
 
@@ -49,30 +51,63 @@
         </dl>
       </article>
 
-      <article class="profile-panel">
-        <h2>Payment details</h2>
-        <p class="muted-text">Buyers use these details after an order request is accepted.</p>
-        <dl class="profile-details">
-          <div><dt>Bank name</dt><dd><%= farmer?.farmerProfile?.bankName || 'Not added' %></dd></div>
-          <div><dt>Bank account number</dt><dd><%= farmer?.farmerProfile?.bankAccountNumber || 'Not added' %></dd></div>
-          <div><dt>M-PAiSA number</dt><dd><%= farmer?.farmerProfile?.mpaisaNumber || 'Not added' %></dd></div>
-          <div><dt>MyCash number</dt><dd><%= farmer?.farmerProfile?.mycashNumber || 'Not added' %></dd></div>
-        </dl>
-      </article>
+     <article class="profile-panel">
+  <h2>Payment details</h2>
+
+  <% if (profileCanViewPaymentDetails) { %>
+    <p class="muted-text">Buyers use these payment details once their order request has been accepted.</p>
+    <dl class="profile-details">
+      <div><dt>Bank name</dt><dd><%= farmer?.farmerProfile?.bankName || 'Not added' %></dd></div>
+      <div><dt>Bank account number</dt><dd><%= farmer?.farmerProfile?.bankAccountNumber || 'Not added' %></dd></div>
+      <div><dt>M-PAiSA number</dt><dd><%= farmer?.farmerProfile?.mpaisaNumber || 'Not added' %></dd></div>
+      <div><dt>MyCash number</dt><dd><%= farmer?.farmerProfile?.mycashNumber || 'Not added' %></dd></div>
+    </dl>
+  <% } else { %>
+    <p class="muted-text">
+      Payment details are shown only after this farmer accepts your order request.
+    </p>
+    <div class="note-box">
+      <strong>Payment details hidden</strong>
+      <p class="muted-text">
+        Request produce first. Once the farmer accepts your order, their payment details will be available on the profile and order pages.
+      </p>
+    </div>
+  <% } %>
+</article>
     </div>
 
-    <% if (!isOwner) { %>
-      <div class="section-heading row-heading">
+	  <% if (!isOwner) { %>
+	  <% if (!profileSubscriptionActive) { %>
+	  <div class="note-box alert-box">
+		  <strong>This farmer is not currently available for new marketplace requests.</strong>
+		  <p class="muted-text">Their profile remains visible, but listings and contact actions are hidden until the subscription is renewed.</p>
+	  </div>
+	  <% } %>
+
+	  <div class="section-heading row-heading">
         <div>
           <p class="eyebrow">Available produce</p>
-          <h2>Current listings from this farmer</h2>
+			<h2>
+				<%= profileSubscriptionActive ? 'Current listings from this farmer' : 'Listings temporarily unavailable' %>
+			</h2>
         </div>
         <a class="btn btn-secondary" href="/dashboard/buyer/marketplace">View all produce</a>
       </div>
 
-      <% if (!products.length) { %>
-        <div class="empty-state compact-empty"><span class="empty-icon">🌾</span><h2>No active listings right now.</h2></div>
-      <% } else { %>
+		  <% if (!products.length) { %>
+		  <% if (profileSubscriptionActive) { %>
+		  <div class="empty-state compact-empty">
+			  <span class="empty-icon">🌾</span>
+			  <h2>No active listings right now.</h2>
+		  </div>
+		  <% } else { %>
+		  <div class="empty-state compact-empty">
+			  <span class="empty-icon">🔒</span>
+			  <h2>Listings are hidden while this farmer is unavailable.</h2>
+			  <p class="muted-text">Please browse other available produce in the marketplace.</p>
+		  </div>
+		  <% } %>
+		  <% } else { %>
         <div class="product-grid compact-product-grid">
           <% products.forEach((product) => { %>
             <article class="product-card product-card-buyer">
@@ -84,8 +119,14 @@
                 <div><dt>Price</dt><dd><%= formatMoney(product.price, product.currency) %> / <%= product.unit %><br><small><%= vatModeLabel(product.vatMode || 'none') %><% if (product.vatRate) { %> · <%= product.vatRate %>% VAT<% } %></small></dd></div>
                 <div><dt>Location</dt><dd><%= product.location %></dd></div>
               </dl>
-              <div class="card-action-stack"><a class="btn btn-primary" href="/dashboard/buyer/products/<%= product._id %>/request">Request</a><a class="btn btn-secondary" href="/dashboard/buyer/products/<%= product._id %>/contact">Contact</a><a class="btn btn-secondary" href="/dashboard/reports/new?targetType=product&targetId=<%= product._id %>">Report</a></div>
-            </article>
+				  <div class="card-action-stack">
+  <% if (profileSubscriptionActive) { %>
+    <a class="btn btn-primary" href="/dashboard/buyer/products/<%= product._id %>/request">Request</a>
+    <a class="btn btn-secondary" href="/dashboard/buyer/products/<%= product._id %>/contact">Contact</a>
+  <% } %>
+  <a class="btn btn-secondary" href="/dashboard/reports/new?targetType=product&targetId=<%= product._id %>">Report</a>
+</div>
+				  </article>
           <% }) %>
         </div>
       <% } %>

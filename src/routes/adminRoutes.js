@@ -8,6 +8,11 @@ const {
     requireFreshAdminSessionFor
 } = require('../middleware/adminReauth');
 const { adminSensitiveLimiter } = require('../middleware/rateLimiters');
+const {
+    accountStatusRules,
+    documentStatusRules,
+    farmerSubscriptionRules
+} = require('../validators/adminValidators');
 
 const router = express.Router();
 
@@ -31,6 +36,16 @@ router.post(
     verifyCsrfToken,
     adminController.unlockUserAccount
 );
+router.post(
+    '/admin/users/:id/subscription',
+    requireRole('admin'),
+    requireFreshAdminSessionFor(
+        (req) => `/dashboard/admin/users/${req.params.id}`
+    ),
+    verifyCsrfToken,
+    farmerSubscriptionRules,
+    adminController.updateFarmerSubscription
+);
 router.get('/admin/users/print', requireRole('admin'), requireFreshAdminSession, adminController.printUsersList);
 router.get(
     '/admin/users/:id',
@@ -48,6 +63,7 @@ router.post(
         (req) => `/dashboard/admin/users/${req.params.id}`
     ),
     verifyCsrfToken,
+    documentStatusRules,
     adminController.updateUserDocumentStatus
 );
 router.post(
@@ -57,6 +73,7 @@ router.post(
         (req) => `/dashboard/admin/users/${req.params.id}`
     ),
     verifyCsrfToken,
+    accountStatusRules,
     adminController.updateUserStatus
 );
 router.get(

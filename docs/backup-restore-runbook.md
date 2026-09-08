@@ -1,85 +1,228 @@
 # AgroLink backup and restore runbook
 
-## Current status
-
-AgroLink is currently being prepared locally. Production backup storage, scheduling, and off-site retention will be configured later during deployment.
-
 ## What must be backed up
 
 AgroLink has two backup parts:
 
 1. MongoDB database data
-2. Uploaded application files
+2. Uploaded application files stored in IDrive e2
 
-The uploaded files are currently stored under:
+MongoDB stores application records and file metadata.
 
-- `public/uploads/products`
-- `public/uploads/profiles`
-- `storage/user-documents`
-- `storage/report-evidence`
+Uploaded files are stored in the IDrive e2 uploads bucket.
 
-## Local backup command
+MongoDB stores only file metadata such as:
 
-```powershell
-npm run backup:local
+* key
+* bucket
+* mimetype
+* size
+* originalName
+* uploadedAt
+
+The local folders below are legacy regression detectors only and should normally contain no files except `.gitkeep`:
+
+* `public/uploads/products`
+* `public/uploads/profiles`
+* `storage/user-documents`
+* `storage/report-evidence`
+
+If real uploaded files appear in those folders, some code path may be bypassing IDrive e2.
+
+---
+
+## Main cloud backup command
+
+Run:
+
+```bash
+npm run backup
 ```
 
-The script creates a timestamped folder under:
+This creates and uploads:
 
-```text
-backups/
+* a compressed MongoDB dump archive
+* a SHA-256 checksum
+* a backup manifest
+* an upload bucket inventory
+* copied upload objects when enabled
+
+Production should use:
+
+```env
+BACKUP_UPLOAD_INVENTORY=true
+BACKUP_COPY_UPLOAD_OBJECTS=true
+BACKUP_RETENTION_COUNT=0
 ```
 
-Each backup contains:
+`BACKUP_RETENTION_COUNT=0` disables script-based remote backup deletion.
 
-- `mongodb.archive.gz`
-- `uploads-and-storage.zip`
-- `manifest.json`
+Keep it set to `0` unless the retention script is later changed to delete complete backup sets safely.
 
-## Local restore-test command
+---
 
-Set a separate restore-test MongoDB database URI in `.env`:
+## List backups
+
+Run:
+
+```bash
+npm run backup:list
+```
+
+This lists backup manifests stored in the backup bucket.
+
+---
+
+## Restore test
+
+Run:
+
+```bash
+npm run restore:test
+```
+
+The restore test must use a separate MongoDB database.
+
+Set this in the environment:
 
 ```env
 RESTORE_TEST_MONGODB_URI=mongodb+srv://USER:PASSWORD@CLUSTER.mongodb.net/agrolink_restore_test?retryWrites=true&w=majority
 ```
 
-Then run:
+The restore-test database name must contain one of these words:
 
-```powershell
-npm run restore:test -- -BackupPath .\backups\agrolink-YYYYMMDD-HHMMSS
+```text
+test
+restore
+sandbox
 ```
 
-The restore-test script refuses to restore into the production URI and refuses database names that do not contain `test`, `restore`, or `sandbox`.
+Never use the production database for restore testing.
 
-## Never do this
+---
 
-Do not restore a backup directly into the production database while testing.
+## Backup health check
 
-Do not commit backup archives to Git.
+Run:
 
-Do not email unencrypted backups.
+```bash
+npm run backup:health
+```
 
-Do not store backups in the same location as the only running app copy.
+The backup health check verifies:
 
-## Deployment tasks for later
+* upload bucket reachability
+* backup bucket reachability
+* latest backup manifest exists
+* latest backup is recent enough
+* database backup key exists
+* database checksum exists
+* upload object copy was enabled if required
+* restore-test report exists if required
 
-When deployed, configure:
+Recommended production settings:
 
-1. Scheduled database backups
-2. Off-site storage
-3. Backup retention policy
-4. Restore testing schedule
-5. Alert if a scheduled backup fails
-6. Alert if a restore test is overdue
-7. Storage monitoring for backup growth
+```env
+BACKUP_HEALTH_MAX_BACKUP_AGE_HOURS=30
+BACKUP_HEALTH_MAX_RESTORE_TEST_AGE_HOURS=720
+BACKUP_HEALTH_REQUIRE_UPLOAD_OBJECT_COPY=true
+BACKUP_HEALTH_REQUIRE_RESTORE_TEST=false
+```
+
+Start with:
+
+```env
+BACKUP_HEALTH_REQUIRE_RESTORE_TEST=false
+```
+
+After the monthly restore-test cron is confirmed working, change it to:
+
+```env
+BACKUP_HEALTH_REQUIRE_RESTORE_TEST=true
+```
+
+---
+
+## Railway schedule example
+
+Railway cron uses UTC.
+
+Fiji is UTC+12.
+
+Suggested schedule:
+
+```text
+Daily backup:        0 14 * * *
+Daily health check:  0 16 * * *
+Monthly restore:     0 15 1 * *
+```
+
+This roughly means:
+
+```text
+2:00 AM Fiji daily backup
+4:00 AM Fiji daily backup health check
+3:00 AM Fiji monthly restore test on the 1st day of the month
+```
+
+---
+
+## Recommended production backup environment
+
+Use these values in production:
+
+```env
+BACKUP_UPLOAD_INVENTORY=true
+BACKUP_COPY_UPLOAD_OBJECTS=true
+BACKUP_RETENTION_COUNT=0
+BACKUP_HEALTH_REQUIRE_UPLOAD_OBJECT_COPY=true
+```
+
+Use this only after monthly restore testing is scheduled and working:
+
+```env
+BACKUP_HEALTH_REQUIRE_RESTORE_TEST=true
+```
+
+---
+
+## What not to include in Git or release ZIP files
+
+Never include:
+
+```text
+.env
+certs/
+logs/
+backup/
+backups/
+restore-test-output/
+MongoDB dump archives
+```
+
+Also never include real uploaded files from these folders:
+
+```text
+public/uploads/products/
+public/uploads/profiles/
+storage/user-documents/
+storage/report-evidence/
+```
+
+Those folders should contain only `.gitkeep` files.
+
+---
 
 ## Restore-test evidence
 
-Every restore test writes:
+Every successful restore test should upload or record a restore-test report.
 
-```text
-restore-test-report.json
-```
+Keep restore-test reports as proof that backups are restorable.
 
-inside the tested backup folder. Keep this report with the backup records.
+---
+
+## Important rule
+
+A backup is only trustworthy after it has been restored successfully into a separate test database.
+
+Do not rely only on the existence of a backup file.

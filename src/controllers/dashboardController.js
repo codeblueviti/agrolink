@@ -1,7 +1,24 @@
 const { Product } = require('../models/Product');
 const { OrderRequest } = require('../models/OrderRequest');
 const User = require('../models/User');
-const { MAX_PRODUCTS_PER_FARMER } = require('../config/productLimits');
+const {
+    isActiveFarmerSubscription,
+    getFarmerProductLimit,
+    getFarmerSubscriptionSummary,
+    getEligibleFarmerIdsForMarketplace
+} = require('../services/subscriptionService');
+
+function formatDashboardSubscription(status) {
+    const labels = {
+        none: 'Not active',
+        trialing: 'Trialing',
+        active: 'Active',
+        expired: 'Expired',
+        cancelled: 'Cancelled'
+    };
+
+    return labels[status] || status;
+}
 
 function dashboard(req, res) {
   if (req.session.user.role === 'admin') {
@@ -25,7 +42,11 @@ async function farmerDashboard(req, res, next) {
       });
     }
 
-    const farmerId = req.session.user.id;
+      const farmerId = req.session.user.id;
+      const farmer = await User.findById(farmerId).lean();
+      const subscriptionSummary = getFarmerSubscriptionSummary(farmer);
+      const subscriptionActive = isActiveFarmerSubscription(farmer);
+      const productLimit = getFarmerProductLimit(farmer);
     const [totalListings, activeListings, pendingRequests, acceptedRequests, recentProducts, recentRequests] = await Promise.all([
       Product.countDocuments({ farmer: farmerId, status: { $ne: 'removed' } }),
       Product.countDocuments({ farmer: farmerId, status: 'available', quantity: { $gt: 0 } }),
@@ -43,14 +64,17 @@ async function farmerDashboard(req, res, next) {
       metrics: [
         { label: 'Active produce listings', value: activeListings },
         { label: 'Pending buyer requests', value: pendingRequests },
-        { label: 'Active product slots used', value: `${totalListings}/${MAX_PRODUCTS_PER_FARMER}` }
+          { label: 'Active product slots used', value: `${totalListings}/${productLimit}` },
+          { label: 'Subscription', value: subscriptionSummary.isActive ? `${subscriptionSummary.planLabel} active` : formatDashboardSubscription(subscriptionSummary.status) }
       ],
       pendingRequests,
       acceptedRequests,
       recentProducts,
       recentRequests,
       productCount: totalListings,
-      maxProductsPerFarmer: MAX_PRODUCTS_PER_FARMER
+        maxProductsPerFarmer: productLimit,
+        subscriptionSummary,
+        subscriptionActive
     });
   } catch (error) {
     return next(error);
@@ -67,10 +91,18 @@ async function buyerDashboard(req, res, next) {
       });
     }
 
-    const buyerId = req.session.user.id;
+      const buyerId = req.session.user.id;
+
+      const eligibleFarmerIds = await getEligibleFarmerIdsForMarketplace();
+
     const [allAvailableProducts, openRequests, recentRequests] = await Promise.all([
-      Product.find({ status: 'available', removedAt: null, quantity: { $gt: 0 } })
-        .populate('farmer', 'name accountStatus farmerProfile profileImage')
+        Product.find({
+            status: 'available',
+            removedAt: null,
+            quantity: { $gt: 0 },
+            farmer: { $in: eligibleFarmerIds }
+        })
+            .populate('farmer', 'name accountStatus farmerProfile profileImage farmerSubscription')
         .sort({ createdAt: -1 })
         .limit(100)
         .lean(),

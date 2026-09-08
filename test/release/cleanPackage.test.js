@@ -39,7 +39,8 @@ test('release cleaner removes local certificates and preserves upload placeholde
   writeFile(path.join(tempRoot, 'public', 'uploads', 'products', 'product.jpg'));
   writeFile(path.join(tempRoot, 'public', 'uploads', 'profiles', 'profile.jpg'));
   writeFile(path.join(tempRoot, 'storage', 'user-documents', 'document.pdf'));
-  writeFile(path.join(tempRoot, 'storage', 'report-evidence', 'evidence.pdf'));
+    writeFile(path.join(tempRoot, 'storage', 'report-evidence', 'evidence.pdf'));
+    writeFile(path.join(tempRoot, 'logs', 'local-health-monitor.log'));
 
   execFileSync(process.execPath, [copiedScript], {
     cwd: tempRoot,
@@ -47,7 +48,8 @@ test('release cleaner removes local certificates and preserves upload placeholde
   });
 
   assert.equal(fs.existsSync(path.join(tempRoot, '.env')), false);
-  assert.equal(fs.existsSync(path.join(tempRoot, 'certs')), false);
+    assert.equal(fs.existsSync(path.join(tempRoot, 'certs')), false);
+    assert.equal(fs.existsSync(path.join(tempRoot, 'logs')), false);
 
   for (const relativePath of [
     'public/uploads/products/.gitkeep',

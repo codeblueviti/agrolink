@@ -64,7 +64,7 @@ npm run dev
 Open:
 
 ```text
-http://localhost:3000
+http://localhost:3443
 ```
 
 ## Create the first administrator
@@ -223,7 +223,7 @@ Run the local health checker with:
 
 ```bash
 npm run monitor:local
-
+```
 ## Front-end build output
 
 Readable browser source files remain under:
@@ -269,7 +269,18 @@ Keep the important maskable artwork inside the safe center area.
 
 ## Upload storage
 
-AgroLink stores local files in:
+AgroLink stores uploaded files in IDrive e2 object storage.
+
+MongoDB stores only file metadata such as:
+
+- key
+- bucket
+- mimetype
+- size
+- originalName
+- uploadedAt
+
+The local folders below are legacy regression detectors only and should normally contain no files except `.gitkeep`:
 
 ```text
 public/uploads/products/
@@ -344,6 +355,7 @@ It removes:
 .vs/
 .vscode/
 certs/
+logs/
 uploaded product images
 uploaded profile images
 private user documents
@@ -413,20 +425,20 @@ Keep these items out of source control and shared ZIP files:
 .env
 certs/
 node_modules/
-public/uploads/products/
-public/uploads/profiles/
-storage/user-documents/
-storage/report-evidence/
+backup/
+backups/
+restore-test-output/
+logs/
 ```
-
 Keep `package-lock.json` committed so repeat installs use the recorded dependency tree.
 
-Automated checks
+## Automated checks
 
 Run the complete local verification suite before pushing code:
 
+```bash
 npm run ci
-
+```
 This command performs:
 
 The hashed frontend asset build
@@ -436,8 +448,9 @@ A production dependency vulnerability audit
 
 Run the regression tests independently with:
 
+```bash
 npm test
-
+```
 The GitHub Actions workflow in .github/workflows/ci.yml automatically runs the same CI command for pushes and pull requests targeting main.
 
 ## Production monitoring

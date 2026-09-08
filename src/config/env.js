@@ -22,8 +22,33 @@ function booleanEnv(value, defaultValue = false) {
 }
 
 function numberEnv(value, defaultValue) {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : defaultValue;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : defaultValue;
+}
+
+function getDatabaseNameFromMongoUri(uri) {
+    const withoutQuery = String(uri || '').split('?', 1)[0];
+    const lastSlash = withoutQuery.lastIndexOf('/');
+
+    if (lastSlash < 0 || lastSlash === withoutQuery.length - 1) {
+        return '';
+    }
+
+    return decodeURIComponent(withoutQuery.slice(lastSlash + 1));
+}
+
+function validateDatabaseName(value, sourceName) {
+    const name = String(value || '').trim();
+
+    if (!name) {
+        return '';
+    }
+
+    if (/[\\/."$*<>:|?]/.test(name) || /\s/.test(name)) {
+        throw new Error(`${sourceName} contains an invalid MongoDB database name: ${name}`);
+    }
+
+    return name;
 }
 
 function isWeakSecret(value = '') {
@@ -43,11 +68,32 @@ const logLevel = String(
     .trim()
     .toLowerCase();
 
+const mongoUriDatabaseName = validateDatabaseName(
+    getDatabaseNameFromMongoUri(process.env.MONGODB_URI),
+    'MONGODB_URI database name'
+);
+
+const explicitMongoDatabaseName = validateDatabaseName(
+    process.env.MONGODB_DB_NAME,
+    'MONGODB_DB_NAME'
+);
+
+if (
+    explicitMongoDatabaseName &&
+    mongoUriDatabaseName &&
+    explicitMongoDatabaseName !== mongoUriDatabaseName
+) {
+    throw new Error(
+        `MONGODB_DB_NAME (${explicitMongoDatabaseName}) must match the database name inside MONGODB_URI (${mongoUriDatabaseName}).`
+    );
+}
+
 const config = {
   nodeEnv: process.env.NODE_ENV || 'development',
   isProduction,
   port: numberEnv(process.env.PORT, 3000),
-  mongoUri: process.env.MONGODB_URI,
+    mongoUri: process.env.MONGODB_URI,
+    mongoDatabaseName: explicitMongoDatabaseName || mongoUriDatabaseName,
   sessionSecret: process.env.SESSION_SECRET || 'development-session-secret-change-me',
   cookieSecret: process.env.COOKIE_SECRET || 'development-cookie-secret-change-me',
   appName: process.env.APP_NAME || 'AgroLink',
@@ -235,7 +281,12 @@ const config = {
 
 if (!config.mongoUri) {
     throw new Error('MONGODB_URI is missing. Check your .env file in the project root.');
+}
 
+if (!config.mongoDatabaseName) {
+    throw new Error(
+        'MongoDB database name is missing. Add MONGODB_DB_NAME=test or include /test in MONGODB_URI.'
+    );
 }
 
 function isLocalMongoUri(value = '') {

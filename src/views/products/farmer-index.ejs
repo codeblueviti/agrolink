@@ -7,21 +7,56 @@
         <p>Create listings buyers can discover, then mark products as available or not available as stock changes.</p>
         <p class="muted-text product-limit-note">Active product slots used: <strong><%= productCount %>/<%= maxProductsPerFarmer %></strong></p>
       </div>
-      <% if (productCount >= maxProductsPerFarmer) { %>
-        <span class="btn btn-disabled" aria-disabled="true">Product limit reached</span>
-      <% } else { %>
-        <a class="btn btn-primary" href="/dashboard/farmer/products/new">Add produce</a>
-      <% } %>
+		<% if (!subscriptionActive) { %>
+		<span class="btn btn-disabled" aria-disabled="true">Subscription required</span>
+		<% } else if (productCount >= maxProductsPerFarmer) { %>
+		<span class="btn btn-disabled" aria-disabled="true">Product limit reached</span>
+		<% } else { %>
+		<a class="btn btn-primary" href="/dashboard/farmer/products/new">Add produce</a>
+		<% } %>
     </div>
 
+	  <% if (subscriptionSummary) { %>
+	  <div class="note-box <%= subscriptionActive ? 'farmer-response-box' : 'alert-box' %>">
+		  <strong>Farmer subscription</strong>
+		  <p>
+			  Plan:
+			  <%= subscriptionSummary.planLabel %>
+			  · Status:
+			  <%= formatStatus(subscriptionSummary.status) %>
+			  · Price:
+			  FJD <%= subscriptionSummary.priceFjd %>/month
+		  </p>
+
+		  <p>
+			  Product slots:
+			 <%= productCount %>/<%= subscriptionSummary.productLimit %>
+	  </p>
+
+		  <p class="muted-text">
+			  Ends:
+			  <%= subscriptionSummary.endsAt ? formatDate(subscriptionSummary.endsAt) : 'Not set' %>
+		  </p>
+
+		  <% if (!subscriptionActive) { %>
+      <p>
+			  Your listings are hidden from the buyer marketplace until your subscription is renewed.
+		  </p>
+		  <% } %>
+	  </div>
+	  <% } %>
+	  
     <% if (!products.length) { %>
       <div class="empty-state">
         <span class="empty-icon">🌾</span>
         <h2>No active produce listings.</h2>
         <p class="muted-text">Create a listing so buyers can start discovering your farm products.</p>
-        <% if (productCount < maxProductsPerFarmer) { %>
-          <a class="btn btn-primary" href="/dashboard/farmer/products/new">Create first listing</a>
-        <% } %>
+		  <% if (!subscriptionActive) { %>
+		  <span class="btn btn-disabled" aria-disabled="true">Subscription required</span>
+		  <% } else if (productCount
+		  < maxProductsPerFarmer) { %>
+		  <a class="btn btn-primary" href="/dashboard/farmer/products/new">Create first listing</a>
+		  <% } %>
       </div>
     <% } else { %>
       <div class="product-grid">
@@ -79,7 +114,11 @@
                 <form action="/dashboard/farmer/products/<%= product._id %>/status" method="POST">
                   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                   <input type="hidden" name="status" value="available">
-                  <button class="btn btn-primary" type="submit">Mark available</button>
+					  <% if (subscriptionActive) { %>
+					  <button class="btn btn-primary" type="submit">Mark available</button>
+					  <% } else { %>
+					  <span class="btn btn-disabled" aria-disabled="true">Subscription required</span>
+					  <% } %>
                 </form>
               <% } %>
 

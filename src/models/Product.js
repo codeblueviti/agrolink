@@ -92,35 +92,40 @@ const productSchema = new mongoose.Schema(
       default: null
     },
     image: {
-      filename: {
-        type: String,
-        trim: true,
-        maxlength: 180,
-        default: ''
-      },
-      path: {
-        type: String,
-        trim: true,
-        maxlength: 500,
-        default: ''
-      },
-      mimetype: {
-        type: String,
-        enum: [...ALLOWED_PRODUCT_IMAGE_MIME_TYPES, ''],
-        default: ''
-      },
-      size: {
-        type: Number,
-        min: 0,
-        max: MAX_PRODUCT_IMAGE_SIZE_BYTES,
-        default: 0
-      },
-      originalName: {
-        type: String,
-        trim: true,
-        maxlength: 180,
-        default: ''
-      }
+        key: {
+            type: String,
+            trim: true,
+            maxlength: 1024,
+            default: ''
+        },
+        bucket: {
+            type: String,
+            trim: true,
+            maxlength: 180,
+            default: ''
+        },
+        mimetype: {
+            type: String,
+            enum: [...ALLOWED_PRODUCT_IMAGE_MIME_TYPES, ''],
+            default: ''
+        },
+        size: {
+            type: Number,
+            min: 0,
+            max: MAX_PRODUCT_IMAGE_SIZE_BYTES,
+            default: 0
+        },
+        originalName: {
+            type: String,
+            trim: true,
+            maxlength: 180,
+            default: ''
+        },
+        uploadedAt: {
+            type: Date,
+            default: null
+        }
+     
     },
     status: {
       type: String,
